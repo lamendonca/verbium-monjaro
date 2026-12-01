@@ -1,153 +1,56 @@
-// financeiro.js — lucro por lote, por cliente e consolidado.
-// Fórmulas em business-rules.md §4/§7. Toda receita sai de v_pedido_financeiro
-// (pedido pago, líquido de taxa) — lote, mês, cliente e consolidado batem entre si.
+// financeiro.js — tela Dinheiro: lucro do mês, tendência, pendências e
+// detalhes (por cliente, por lote, indicações, baixas, avulsos). Fórmulas
+// em business-rules.md §4/§9. Toda receita sai de v_pedido_financeiro (só
+// pedido pago, líquido de taxa) — lote, mês, cliente e total batem entre si.
 
 import { db, list, insert, update, softDelete, listView } from './db.js';
+import { carregarPedidos, carregarExtrato, filaDoExtrato, carregarClientes } from './dados.js';
+import { graficoLucro } from './chart.js';
 import {
-  el, renderInto, loadingState, emptyState, errorState, fmtMoney, fmtData, hojeISO,
-  openModal, closeModal, toast, submitOnce, onClickOnce, confirmar, parseDecimal,
+  abrirConferencia, recebimentosDoMes, alertasConciliacao, textoAlerta, linhaBaixa, linhaIgnorado,
+} from './conciliacao.js';
+import {
+  el, renderInto, loadingState, errorState, fmtCurto, fmtData, hojeISO, mesAtualISO, openModal,
+  closeModal, toast, submitOnce, onClickOnce, confirmar, parseDecimal, fmtEntrada, topo, secao,
+  linha, icone, mudou, irPara, nomeMes, deslocarMes, seta,
 } from './ui.js';
-import { listarClientes } from './clientes.js';
-import { graficoTendencia } from './chart.js';
-import { initConciliacao, pedidosFinanceiro } from './conciliacao.js';
 
 export const lucroPorLote = () => listView('v_lucro_por_lote');
-
-// Antes somava receita de pedido não pago (o total por cliente não batia com
-// o do lote). Agora usa a mesma receita da view: só pago, líquido de taxa.
-export async function lucroPorCliente(pedidos) {
-  const data = pedidos || await pedidosFinanceiro();
-  const porCliente = new Map();
-  for (const p of data) {
-    const c = porCliente.get(p.cliente_id) ||
-      { id: p.cliente_id, nome: p.cliente?.nome || '—', receita: 0, custo: 0, pedidos: 0, naoRastreado: false };
-    c.receita += Number(p.receita);
-    c.custo += Number(p.custo);
-    c.pedidos += 1;
-    if (p.pagamento === 'pago' && p.custo_nao_rastreado) c.naoRastreado = true; // sem lote → custo desconhecido (0)
-    porCliente.set(p.cliente_id, c);
-  }
-  return [...porCliente.values()]
-    .map((c) => ({ ...c, lucro: c.receita - c.custo }))
-    .sort((a, b) => b.lucro - a.lucro);
-}
-
-// ---- Lançamentos avulsos (despesa/receita solta ligada a um cliente) ----
 export const listarLancamentos = () => list('lancamentos', {
   order: 'data', ascending: false, select: '*, cliente:cliente_id(nome)',
 });
 
-export async function salvarLancamento(lancamento) {
-  const { id, ...resto } = lancamento;
-  return id ? update('lancamentos', id, resto) : insert('lancamentos', resto);
-}
-
-// Map<cliente_id, {nome, receita, despesa}> — só ativos. Usado pra incorporar
-// o avulso ao lucro exibido em cardCliente sem misturar as duas fontes de
-// dado (pedidos x lancamentos) dentro de lucroPorCliente().
-export async function lancamentosPorCliente() {
-  const { data, error } = await db.from('lancamentos')
-    .select('cliente_id, tipo, valor, cliente:cliente_id(nome)').eq('is_active', true);
-  if (error) throw new Error(error.message);
-  const porCliente = new Map();
-  for (const l of data) {
-    const c = porCliente.get(l.cliente_id) || { nome: l.cliente?.nome || '—', receita: 0, despesa: 0 };
-    c[l.tipo] += Number(l.valor);
-    porCliente.set(l.cliente_id, c);
-  }
-  return porCliente;
-}
-
-// Mescla lucroPorCliente() (base) com lancamentosPorCliente() (avulsos) num
-// único número de lucro por cliente — inclui clientes que só têm avulso,
-// sem pedido nenhum. Fica na camada de tela pra não misturar as duas fontes
-// de dado dentro das funções de agregação.
-export async function lucroPorClienteComAvulsos(pedidos) {
-  const [base, avulsos] = await Promise.all([lucroPorCliente(pedidos), lancamentosPorCliente()]);
-  const restantes = new Map(avulsos);
-  const combinado = base.map((c) => {
-    const a = restantes.get(c.id);
-    restantes.delete(c.id);
-    if (!a) return c;
-    return { ...c, avulso: a.receita - a.despesa, lucro: c.lucro + a.receita - a.despesa };
-  });
-  for (const [id, a] of restantes) {
-    combinado.push({
-      id, nome: a.nome, receita: 0, custo: 0, pedidos: 0, naoRastreado: false,
-      avulso: a.receita - a.despesa, lucro: a.receita - a.despesa,
-    });
-  }
-  return combinado.sort((x, y) => y.lucro - x.lucro);
-}
-
-export async function consolidado(pedidosPre) {
-  const [lotes, viewLotes, pedidos, lancamentos] = await Promise.all([
-    list('compras', { select: 'custo_total' }),
-    lucroPorLote(),
-    pedidosPre || pedidosFinanceiro(),
-    list('lancamentos', { select: 'tipo, valor' }),
-  ]);
-  const avulsos = lancamentos.reduce(
-    (s, l) => s + (l.tipo === 'receita' ? Number(l.valor) : -Number(l.valor)), 0);
-  return {
-    investido: lotes.reduce((s, l) => s + Number(l.custo_total), 0),
-    // pago: valor menos taxa; parcial: o líquido que já entrou
-    recebido: pedidos.reduce((s, p) =>
-      s + (p.pagamento === 'pago' ? Number(p.receita) : Number(p.recebido_liquido)), 0),
-    // só o que falta de pendente/parcial; bonificado é brinde, não entra
-    a_receber: pedidos.reduce((s, p) => s + Number(p.saldo), 0),
-    lucro_total: viewLotes.reduce((s, l) => s + Number(l.lucro), 0) + avulsos,
-  };
-}
-
-// ---- Dashboard: tendência mensal + KPIs avançados ----
 export async function tendenciaMensal() {
   const data = await listView('v_financeiro_mensal');
   return data.map((m) => ({
-    mes: m.mes, receita: Number(m.receita), custo: Number(m.custo),
-    lucro: Number(m.receita) - Number(m.custo), pedidos_pagos: m.pedidos_pagos,
+    mes: String(m.mes).slice(0, 7), receita: Number(m.receita), custo: Number(m.custo), pedidos_pagos: Number(m.pedidos_pagos),
   }));
 }
 
-// Ticket médio e margem usam o histórico completo (mesma base do consolidado);
-// variação compara os 2 últimos meses com dado (não necessariamente o mês
-// corrente — se ainda não há venda este mês, compara os últimos que existem).
-export async function kpisAvancados() {
-  const [cons, mensal] = await Promise.all([consolidado(), tendenciaMensal()]);
-  const totalPedidosPagos = mensal.reduce((s, m) => s + Number(m.pedidos_pagos), 0);
-  const ticketMedio = totalPedidosPagos ? cons.recebido / totalPedidosPagos : 0;
-  const margem = cons.recebido ? (cons.lucro_total / cons.recebido) * 100 : 0;
-  let variacao = null;
-  if (mensal.length >= 2) {
-    const [atual, anterior] = mensal.slice(-2).reverse();
-    variacao = anterior.lucro !== 0 ? ((atual.lucro - anterior.lucro) / Math.abs(anterior.lucro)) * 100 : null;
-  }
-  return { ticketMedio, margem, variacao };
+const avulsosDoMes = (lancamentos, ym) => lancamentos
+  .filter((l) => l.data.startsWith(ym))
+  .reduce((s, l) => s + (l.tipo === 'receita' ? Number(l.valor) : -Number(l.valor)), 0);
+
+export function resumoDoMes(mensal, lancamentos, ym) {
+  const m = mensal.find((x) => x.mes === ym) || { receita: 0, custo: 0, pedidos_pagos: 0 };
+  const avulsos = avulsosDoMes(lancamentos, ym);
+  const lucro = m.receita - m.custo + avulsos;
+  return { ...m, avulsos, lucro, margem: m.receita ? lucro / m.receita : 0 };
 }
 
 // ---- Indicações do mês (business-rules.md §4) ----
-// Qualquer venda paga de cliente indicado conta (recorrência inclusa),
-// pela data do pedido. A cadeia multinível sai da FK indicado_por: o
-// indicador direto recebe como "direta" e os acima dele como "indireta".
-// Bonificar é decisão manual (a regra muda por campanha) — aqui é só
-// visibilidade, incluindo quem já recebeu pedido bonificado no mês.
-export async function indicacoesDoMes(mesISO) {
-  const inicio = `${mesISO}-01`;
-  const [ano, mes] = mesISO.split('-').map(Number);
-  const fim = `${mesISO}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}`;
-  const [clientes, { data: vendas, error }, { data: brindes, error: e2 }] = await Promise.all([
+// Venda paga de cliente indicado conta para quem indicou (direta) e para os
+// de cima na cadeia (indireta). Bonificar é decisão manual — aqui é só visibilidade.
+export async function indicacoesDoMes(ym) {
+  const [clientes, pedidos] = await Promise.all([
     list('clientes', { select: 'id, nome, indicado_por' }),
-    db.from('pedidos').select('valor, cliente_id')
-      .eq('is_active', true).eq('pagamento', 'pago').gte('data', inicio).lte('data', fim),
-    db.from('pedidos').select('cliente_id')
-      .eq('is_active', true).eq('pagamento', 'bonificado').gte('data', inicio).lte('data', fim),
+    carregarPedidos(),
   ]);
-  if (error) throw new Error(error.message);
-  if (e2) throw new Error(e2.message);
+  const doMes = pedidos.filter((p) => p.data.startsWith(ym));
   const porId = new Map(clientes.map((c) => [c.id, c]));
-  const jaBonificados = new Set(brindes.map((b) => b.cliente_id));
+  const jaBonificados = new Set(doMes.filter((p) => p.pagamento === 'bonificado').map((p) => p.cliente_id));
   const stats = new Map();
-  for (const v of vendas) {
+  for (const v of doMes.filter((p) => p.pagamento === 'pago')) {
     const comprador = porId.get(v.cliente_id);
     if (!comprador?.indicado_por) continue;
     const visitados = new Set([comprador.id]); // trava contra ciclo na cadeia
@@ -157,11 +60,7 @@ export async function indicacoesDoMes(mesISO) {
       visitados.add(indicadorId);
       const indicador = porId.get(indicadorId);
       if (!indicador) break;
-      const s = stats.get(indicadorId) || {
-        nome: indicador.nome,
-        diretas: { qtd: 0, total: 0, nomes: new Set() },
-        indiretas: { qtd: 0, total: 0, nomes: new Set() },
-      };
+      const s = stats.get(indicadorId) || { nome: indicador.nome, diretas: { qtd: 0, total: 0, nomes: new Set() }, indiretas: { qtd: 0, total: 0, nomes: new Set() } };
       const alvo = nivel === 1 ? s.diretas : s.indiretas;
       alvo.qtd += 1;
       alvo.total += Number(v.valor);
@@ -176,197 +75,196 @@ export async function indicacoesDoMes(mesISO) {
     .sort((a, b) => (b.diretas.total + b.indiretas.total) - (a.diretas.total + a.indiretas.total));
 }
 
-// ---- Tela Financeiro ----
-const corLucro = (v) => `color: var(${v >= 0 ? '--success' : '--danger'})`;
-
-function cardLote(lote) {
-  const vendidas = lote.qtd - lote.qtd_disp;
-  return el('div', { class: 'list-item' },
-    el('div', { class: 'info' },
-      el('div', { class: 'title' }, lote.referencia || 'Lote sem referência'),
-      el('div', { class: 'sub' },
-        `${vendidas}/${lote.qtd} vendidas · receita ${fmtMoney(lote.receita)} · custo ${fmtMoney(lote.custo_total)}`),
-      lote.qtd_disp > 0 ? el('div', { class: 'sub' }, 'lucro parcial — lote não esgotado') : null),
-    el('div', { class: 'actions' },
-      el('div', { class: 'title', style: corLucro(lote.lucro) }, fmtMoney(lote.lucro))));
-}
-
-function cardIndicador(i) {
-  const linha = (rotulo, n) =>
-    `${rotulo}: ${n.qtd} venda(s) · ${fmtMoney(n.total)} — ${[...n.nomes].join(', ')}`;
-  return el('div', { class: 'list-item' },
-    el('div', { class: 'info' },
-      el('div', { class: 'title' }, i.nome),
-      i.diretas.qtd ? el('div', { class: 'sub' }, linha('diretas', i.diretas)) : null,
-      i.indiretas.qtd ? el('div', { class: 'sub' }, linha('indiretas', i.indiretas)) : null,
-      i.bonificado
-        ? el('div', { class: 'badges' }, el('span', { class: 'badge badge-purple' }, 'bonificado ✓'))
-        : null),
-    el('div', { class: 'actions' },
-      el('div', { class: 'title', style: 'color: var(--primary)' },
-        fmtMoney(i.diretas.total + i.indiretas.total))));
-}
-
-function cardCliente(c) {
-  return el('div', { class: 'list-item' },
-    el('div', { class: 'info' },
-      el('div', { class: 'title' }, c.nome),
-      el('div', { class: 'sub' },
-        `${c.pedidos} pedido(s) · receita ${fmtMoney(c.receita)} · custo ${fmtMoney(c.custo)}`),
-      el('div', { class: 'badges' },
-        c.naoRastreado ? el('span', { class: 'badge badge-gray' }, 'custo não rastreado') : null,
-        c.avulso ? el('span', { class: 'badge badge-gray' }, `avulsos ${fmtMoney(c.avulso)}`) : null)),
-    el('div', { class: 'actions' },
-      el('div', { class: 'title', style: corLucro(c.lucro) }, fmtMoney(c.lucro))));
-}
-
-const badgeTipoLancamento = {
-  receita: ['badge-green', 'Receita'],
-  despesa: ['badge-red', 'Despesa'],
-};
-
-function cardLancamento(l, onEdit) {
-  const [cls, label] = badgeTipoLancamento[l.tipo];
-  const sinal = l.tipo === 'receita' ? 1 : -1;
-  return el('div', { class: 'list-item' },
-    el('div', { class: 'info' },
-      el('div', { class: 'title' }, l.cliente?.nome || '—'),
-      el('div', { class: 'sub' }, `${fmtData(l.data)}${l.descricao ? ` · ${l.descricao}` : ''}`),
-      el('div', { class: 'badges' }, el('span', { class: `badge ${cls}` }, label))),
-    el('div', { class: 'actions' },
-      el('div', { class: 'title', style: corLucro(sinal) }, fmtMoney(l.valor)),
-      el('button', { class: 'btn btn-outline btn-sm', onclick: () => onEdit(l) }, 'Editar')));
-}
-
-export function initFinanceiro() {
-  const listaLotes = document.getElementById('lista-fin-lotes');
-  const listaClientes = document.getElementById('lista-fin-clientes');
-  const listaLancamentos = document.getElementById('lista-fin-lancamentos');
-  const listaIndicacoes = document.getElementById('lista-fin-indicacoes');
-  const mesIndicacoes = document.getElementById('fin-mes-indicacoes');
-  mesIndicacoes.value = hojeISO().slice(0, 7); // mês corrente
-
-  const form = document.getElementById('form-lancamento');
-  const campos = {
-    id: document.getElementById('lancamento-id'),
-    cliente: document.getElementById('lancamento-cliente'),
-    tipo: document.getElementById('lancamento-tipo'),
-    data: document.getElementById('lancamento-data'),
-    valor: document.getElementById('lancamento-valor'),
-    descricao: document.getElementById('lancamento-descricao'),
-  };
-  const btnRemover = document.getElementById('btn-remover-lancamento');
-
-  async function abrirModalLancamento(lancamento) {
-    form.reset();
-    const clientes = await listarClientes();
-    renderInto(campos.cliente, clientes.map((c) => el('option', { value: c.id }, c.nome)));
-    campos.id.value = lancamento?.id || '';
-    if (lancamento) campos.cliente.value = lancamento.cliente_id;
-    campos.tipo.value = lancamento?.tipo || 'despesa';
-    campos.data.value = lancamento?.data || hojeISO();
-    campos.valor.value = lancamento?.valor ?? '';
-    campos.descricao.value = lancamento?.descricao || '';
-    document.getElementById('modal-lancamento-titulo').textContent =
-      lancamento ? 'Editar lançamento' : 'Novo lançamento';
-    btnRemover.classList.toggle('hidden', !lancamento);
-    openModal('modal-lancamento');
+// ---- Lançamento avulso (modal do index.html) ----
+async function abrirModalLancamento(lancamento) {
+  document.getElementById('form-lancamento').reset();
+  try {
+    const clientes = (await carregarClientes()).filter((c) => !c.generico);
+    renderInto(document.getElementById('lancamento-cliente'), clientes.map((c) => el('option', { value: c.id }, c.nome)));
+  } catch {
+    return toast('Não consegui carregar os clientes. Tenta de novo.');
   }
-  document.getElementById('btn-novo-lancamento').addEventListener('click', () => abrirModalLancamento(null));
+  const v = (id, valor) => { document.getElementById(id).value = valor ?? ''; };
+  v('lancamento-id', lancamento?.id);
+  if (lancamento) v('lancamento-cliente', lancamento.cliente_id);
+  v('lancamento-tipo', lancamento?.tipo || 'despesa');
+  v('lancamento-data', lancamento?.data || hojeISO());
+  v('lancamento-valor', lancamento ? fmtEntrada(lancamento.valor) : '');
+  v('lancamento-descricao', lancamento?.descricao);
+  document.getElementById('modal-lancamento-titulo').textContent = lancamento ? 'Editar lançamento' : 'Novo lançamento';
+  document.getElementById('btn-remover-lancamento').classList.toggle('hidden', !lancamento);
+  openModal('modal-lancamento');
+}
 
-  submitOnce(form, async () => {
+const kv = (k, v, estilo) => el('div', { class: 'kv' }, el('span', { class: 'k' }, k), el('span', { class: 'num', style: estilo || null }, v));
+const corValor = (v) => (v < 0 ? 'color:var(--danger)' : null);
+
+// ---- Tela Dinheiro ----
+export function initDinheiro(container) {
+  const estado = { mes: mesAtualISO(), abertos: new Set() };
+
+  submitOnce(document.getElementById('form-lancamento'), async () => {
+    const val = (id) => document.getElementById(id).value;
     try {
-      await salvarLancamento({
-        id: campos.id.value || undefined,
-        cliente_id: campos.cliente.value,
-        tipo: campos.tipo.value,
-        data: campos.data.value,
-        valor: parseDecimal(campos.valor.value),
-        descricao: campos.descricao.value.trim() || null,
-      });
+      const reg = {
+        cliente_id: val('lancamento-cliente'), tipo: val('lancamento-tipo'), data: val('lancamento-data'),
+        valor: parseDecimal(val('lancamento-valor')), descricao: val('lancamento-descricao').trim() || null,
+      };
+      if (val('lancamento-id')) await update('lancamentos', val('lancamento-id'), reg);
+      else await insert('lancamentos', reg);
       closeModal('modal-lancamento');
       toast('Salvo.');
-      refresh();
+      mudou();
     } catch {
       toast('Não consegui salvar. Confere a conexão e tenta de novo.');
     }
   });
-
-  onClickOnce(btnRemover, async () => {
+  onClickOnce(document.getElementById('btn-remover-lancamento'), async () => {
     if (!await confirmar('Remover este lançamento?', { rotulo: 'Remover' })) return;
     try {
-      await softDelete('lancamentos', campos.id.value);
+      await softDelete('lancamentos', document.getElementById('lancamento-id').value);
       closeModal('modal-lancamento');
       toast('Removido.');
-      refresh();
+      mudou();
     } catch {
       toast('Não consegui remover. Tenta de novo.');
     }
   });
 
-  async function renderIndicacoes() {
-    loadingState(listaIndicacoes);
-    try {
-      const indicadores = await indicacoesDoMes(mesIndicacoes.value || hojeISO().slice(0, 7));
-      if (indicadores.length) renderInto(listaIndicacoes, indicadores.map(cardIndicador));
-      else emptyState(listaIndicacoes, '🤝', 'Nenhuma venda de indicado neste mês.');
-    } catch {
-      errorState(listaIndicacoes);
-    }
-  }
-  mesIndicacoes.addEventListener('change', renderIndicacoes);
+  const corpo = el('div', { class: 'pad pilha' });
+  renderInto(container, [topo('Dinheiro'), corpo]);
 
-  const graficoContainer = document.getElementById('fin-grafico-tendencia');
-  // baixa/pagamento mudam receita, a receber e lucro: recarrega a tela toda
-  const refreshConciliacao = initConciliacao({ onMudanca: () => refresh() });
+  // details que o operador abriu continuam abertos entre recargas
+  const acc = (chave, titulo, dica, conteudo) => {
+    const d = el('details', { class: 'acc', open: estado.abertos.has(chave) || null },
+      el('summary', {}, titulo, dica != null ? el('span', { class: 'dica' }, dica) : null, seta()),
+      el('div', { class: 'dentro' }, conteudo));
+    d.addEventListener('toggle', () => { if (d.open) estado.abertos.add(chave); else estado.abertos.delete(chave); });
+    return d;
+  };
 
   async function refresh() {
-    loadingState(listaLotes);
-    loadingState(listaClientes);
-    loadingState(listaLancamentos);
-    loadingState(graficoContainer);
-    renderIndicacoes();
-    refreshConciliacao();
+    if (!corpo.childElementCount) loadingState(corpo);
     try {
-      const pedidos = await pedidosFinanceiro();
-      const [cons, lotes, clientes, lancamentos, kpis, mensal] = await Promise.all([
-        consolidado(pedidos), lucroPorLote(), lucroPorClienteComAvulsos(pedidos), listarLancamentos(),
-        kpisAvancados(), tendenciaMensal(),
+      const ym = estado.mes;
+      const [mensal, lancamentos, pedidos, lotes, extrato, alertas, compras, aPagar, baixas, indicacoes] = await Promise.all([
+        tendenciaMensal(), listarLancamentos(), carregarPedidos(), lucroPorLote(), carregarExtrato(),
+        alertasConciliacao(), list('compras', { select: 'custo_total' }), listView('v_lote_a_pagar'),
+        recebimentosDoMes(ym), indicacoesDoMes(ym),
       ]);
-      document.getElementById('fin-investido').textContent = fmtMoney(cons.investido);
-      document.getElementById('fin-recebido').textContent = fmtMoney(cons.recebido);
-      document.getElementById('fin-areceber').textContent = fmtMoney(cons.a_receber);
-      const lucroEl = document.getElementById('fin-lucro');
-      lucroEl.textContent = fmtMoney(cons.lucro_total);
-      lucroEl.style = corLucro(cons.lucro_total);
+      const r = resumoDoMes(mensal, lancamentos, ym);
+      const ant = resumoDoMes(mensal, lancamentos, deslocarMes(ym, -1));
+      const semMovimento = !r.pedidos_pagos && !r.avulsos;
+      // mês sem venda paga ainda (ex.: dia 1) não é "queda de 100%"
+      const variacao = ant.lucro && !semMovimento ? (r.lucro - ant.lucro) / Math.abs(ant.lucro) : null;
+      const atual = mesAtualISO();
+      const meses = [-5, -4, -3, -2, -1, 0].map((n) => deslocarMes(atual, n));
+      const fila = filaDoExtrato(extrato);
+      const ignorados = extrato.filter((m) => m.ignorado);
+      const devendo = pedidos.filter((p) => p.saldo > 0);
+      const dividas = aPagar.filter((x) => Number(x.a_pagar) > 0);
 
-      document.getElementById('fin-ticket-medio').textContent = fmtMoney(kpis.ticketMedio);
-      document.getElementById('fin-margem').textContent = `${kpis.margem.toFixed(1)}%`;
-      const variacaoEl = document.getElementById('fin-variacao');
-      if (kpis.variacao == null) {
-        variacaoEl.textContent = '—';
-        variacaoEl.className = 'value';
-      } else {
-        const seta = kpis.variacao >= 0 ? '↑' : '↓';
-        variacaoEl.textContent = `${seta} ${Math.abs(kpis.variacao).toFixed(1)}%`;
-        variacaoEl.className = `value kpi-delta ${kpis.variacao >= 0 ? 'up' : 'down'}`;
+      // lucro por cliente no mês (receita líquida − custo, mesma view)
+      const porCliente = new Map();
+      for (const p of pedidos.filter((x) => x.data.startsWith(ym))) {
+        const c = porCliente.get(p.cliente_id) || { nome: p.cliente?.nome || '—', lucro: 0, vendas: 0 };
+        c.lucro += p.receita - p.custo;
+        c.vendas += 1;
+        porCliente.set(p.cliente_id, c);
+      }
+      for (const l of lancamentos.filter((x) => x.data.startsWith(ym))) {
+        const c = porCliente.get(l.cliente_id) || { nome: l.cliente?.nome || '—', lucro: 0, vendas: 0 };
+        c.lucro += l.tipo === 'receita' ? Number(l.valor) : -Number(l.valor);
+        porCliente.set(l.cliente_id, c);
       }
 
-      renderInto(graficoContainer, graficoTendencia(mensal.slice(-12)));
+      const avulsosTotal = lancamentos.reduce((s, l) => s + (l.tipo === 'receita' ? Number(l.valor) : -Number(l.valor)), 0);
+      const total = {
+        investido: compras.reduce((s, c) => s + Number(c.custo_total), 0),
+        recebido: pedidos.reduce((s, p) => s + (p.pagamento === 'pago' ? p.receita : p.recebido_bruto - p.taxa), 0),
+        aReceber: devendo.reduce((s, p) => s + p.saldo, 0),
+        lucro: lotes.reduce((s, l) => s + Number(l.lucro), 0) + avulsosTotal,
+        pagos: mensal.reduce((s, m) => s + m.pedidos_pagos, 0),
+      };
 
-      if (lotes.length) renderInto(listaLotes, lotes.map(cardLote));
-      else emptyState(listaLotes, '📦', 'Nenhum lote ainda.');
-      if (clientes.length) renderInto(listaClientes, clientes.map(cardCliente));
-      else emptyState(listaClientes, '👤', 'Nenhum pedido ainda.');
-      if (lancamentos.length) renderInto(listaLancamentos, lancamentos.map((l) => cardLancamento(l, abrirModalLancamento)));
-      else emptyState(listaLancamentos, '💸', 'Nenhum lançamento avulso ainda.');
+      const pendencias = [
+        fila.length ? linha({
+          titulo: 'Conferir Mercado Pago', sub: `${fila.length} pagamento(s) sem venda`,
+          fim: el('div', { class: 'fim' }, el('div', { class: 'v' }, fmtCurto(fila.reduce((s, m) => s + Number(m.a_conciliar), 0)))),
+          chevron: true, onclick: abrirConferencia,
+        }) : null,
+        devendo.length ? linha({
+          titulo: 'Clientes devendo', sub: `${devendo.length} venda(s)`,
+          fim: el('div', { class: 'fim' }, el('div', { class: 'v' }, fmtCurto(total.aReceber))),
+          chevron: true, onclick: () => irPara('vendas', { filtro: 'pend' }),
+        }) : null,
+        dividas.length ? linha({
+          titulo: 'Pagar fornecedor', sub: dividas.map((d) => d.referencia || `lote de ${fmtData(d.data)}`).join(', '),
+          fim: el('div', { class: 'fim' }, el('div', { class: 'v', style: 'color:var(--warning)' }, fmtCurto(dividas.reduce((s, d) => s + Number(d.a_pagar), 0)))),
+          chevron: true, onclick: () => irPara('estoque'),
+        }) : null,
+      ].filter(Boolean);
+
+      renderInto(corpo, [
+        el('div', { class: 'seg' },
+          el('button', { class: 'seta-mes', type: 'button', 'aria-label': 'Mês anterior', onclick: () => { estado.mes = deslocarMes(ym, -1); refresh(); } }, '‹'),
+          el('div', { class: 'mes' }, `${nomeMes(ym)} ${ym.slice(0, 4)}`),
+          el('button', { class: 'seta-mes', type: 'button', 'aria-label': 'Próximo mês', disabled: ym >= atual, onclick: () => { estado.mes = deslocarMes(ym, 1); refresh(); } }, '›')),
+        el('div', { class: 'grupo' },
+          el('div', { class: 'destaque' },
+            el('span', { class: 'k' }, 'Lucro do mês'),
+            el('span', { class: 'grande', style: corValor(r.lucro) }, fmtCurto(r.lucro)),
+            variacao != null ? el('span', { class: `delta ${variacao >= 0 ? 'up' : 'down'}` },
+              `${variacao >= 0 ? '▲' : '▼'} ${Math.abs(Math.round(variacao * 100))}% vs ${nomeMes(deslocarMes(ym, -1))}`)
+              : semMovimento ? el('span', { class: 'dica' }, 'nenhuma venda paga neste mês ainda') : null),
+          el('div', { class: 'stats', style: 'border-top:1px solid var(--border)' },
+            el('div', {}, el('div', { class: 'k' }, 'Entrou'), el('div', { class: 'v' }, fmtCurto(r.receita))),
+            el('div', {}, el('div', { class: 'k' }, 'Custo'), el('div', { class: 'v' }, fmtCurto(r.custo))),
+            el('div', {}, el('div', { class: 'k' }, 'Margem'), el('div', { class: 'v' }, r.receita ? `${Math.round(r.margem * 100)}%` : '—'))),
+          el('div', { style: 'border-top:1px solid var(--border)' },
+            graficoLucro(meses.map((m) => ({ mes: m, lucro: resumoDoMes(mensal, lancamentos, m).lucro })), ym, (m) => { estado.mes = m; refresh(); }))),
+        alertas.length ? secao('Divergências', { conta: alertas.length },
+          ...alertas.map((a) => el('div', { class: 'aviso erro', style: 'margin-bottom:8px' }, icone('alerta'),
+            el('div', { class: 'principal' }, el('div', { class: 's', style: 'color:var(--text)' }, textoAlerta(a, pedidos)))))) : null,
+        pendencias.length ? secao('Pendências', {}, el('div', { class: 'grupo' }, pendencias)) : null,
+        secao(`Detalhes de ${nomeMes(ym)}`, {}, el('div', { class: 'grupo' },
+          acc('clientes', 'Lucro por cliente', porCliente.size || null, porCliente.size
+            ? [...porCliente.values()].sort((a, b) => b.lucro - a.lucro).map((c) => kv(c.nome, fmtCurto(c.lucro), corValor(c.lucro)))
+            : el('div', { class: 'vazio-linha' }, 'Sem vendas no mês.')),
+          acc('indicacoes', 'Indicações', indicacoes.length || null, indicacoes.length
+            ? indicacoes.map((i) => linha({
+              titulo: `${i.nome}${i.bonificado ? ' · brinde dado ✓' : ''}`,
+              sub: [i.diretas.qtd ? `diretas: ${[...i.diretas.nomes].join(', ')}` : null, i.indiretas.qtd ? `indiretas: ${[...i.indiretas.nomes].join(', ')}` : null].filter(Boolean).join(' · '),
+              fim: el('div', { class: 'fim' }, el('div', { class: 'v' }, fmtCurto(i.diretas.total + i.indiretas.total))),
+            }))
+            : el('div', { class: 'vazio-linha' }, 'Nenhuma venda de indicado no mês.')),
+          acc('baixas', 'Baixas do mês', baixas.length || null, baixas.length
+            ? baixas.map((b) => linhaBaixa(b, mudou))
+            : el('div', { class: 'vazio-linha' }, 'Nenhum recebimento registrado no mês.')),
+          acc('avulsos', 'Despesas e receitas avulsas', null, [
+            ...lancamentos.filter((l) => l.data.startsWith(ym)).map((l) => linha({
+              titulo: l.cliente?.nome || '—',
+              sub: `${fmtData(l.data)}${l.descricao ? ` · ${l.descricao}` : ''}`,
+              fim: el('div', { class: 'fim' }, el('div', { class: 'v', style: l.tipo === 'despesa' ? 'color:var(--danger)' : 'color:var(--success)' },
+                `${l.tipo === 'despesa' ? '−' : '+'}${fmtCurto(l.valor)}`)),
+              onclick: () => abrirModalLancamento(l),
+            })),
+            el('div', { style: 'padding:10px 14px' }, el('button', { class: 'pilula', type: 'button', onclick: () => abrirModalLancamento(null) }, '+ Lançar')),
+          ]),
+          ignorados.length ? acc('ignorados', 'Marcados como "não é venda"', ignorados.length,
+            ignorados.map((m) => linhaIgnorado(m, mudou))) : null)),
+        secao('Desde o início', {}, el('div', { class: 'grupo' },
+          kv('Investido em lotes', fmtCurto(total.investido)),
+          kv('Recebido (líquido)', fmtCurto(total.recebido)),
+          kv('A receber', fmtCurto(total.aReceber)),
+          kv('Lucro', fmtCurto(total.lucro), corValor(total.lucro)),
+          kv('Ticket médio', total.pagos ? fmtCurto(total.recebido / total.pagos) : '—'),
+          acc('lotes', 'Lucro por lote', lotes.length || null, lotes.map((l) => kv(
+            `${l.referencia || 'Lote'}${l.qtd_disp > 0 ? ' (parcial)' : ''}`, fmtCurto(l.lucro), corValor(Number(l.lucro))))))),
+      ]);
     } catch {
-      errorState(listaLotes);
-      errorState(listaClientes);
-      errorState(listaLancamentos);
-      errorState(graficoContainer);
+      errorState(corpo, () => refresh());
     }
   }
-
   return refresh;
 }

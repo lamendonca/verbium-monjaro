@@ -129,6 +129,19 @@ Regras em `business-rules.md` §9.
 - `monjaro.mp_sincronizar()`: `SECURITY DEFINER`, executável só pelo `postgres` (pg_cron). Lê `mp_access_token` do `config` e grava `mp_user_id` ali.
 - Views (`security_invoker`): `v_pedido_financeiro` (uma linha por pedido: recebido, taxa, saldo, sem_comprovante, receita líquida, custo), `v_mp_extrato`, `v_lote_a_pagar`, `v_conciliacao_alertas`, `v_mp_status`. `v_lucro_por_lote` e `v_financeiro_mensal` passaram a derivar de `v_pedido_financeiro`.
 
+### Entregas, venda sem cliente e inventário (migration `027`)
+Regras em `business-rules.md` §10.
+
+| Objeto | Papel | anon |
+|---|---|---|
+| `pedidos.entregue_por` | quem entregou: `lucas` \| `maysa` (CHECK), opcional | via `pedidos` |
+| `compras.a_caminho` | lote comprado que ainda não chegou (fora do estoque livre) | via `compras` |
+| `clientes.generico` | marca o cliente único "Não identificado" (criado pela 027, `contato = ''`) | via `clientes` |
+| `inventarios` | contagem física: `data`, `qtd_sistema`, `qtd_contada`, `observacao` | SELECT/INSERT/UPDATE |
+| `ajustes_estoque` | perda (`qtd < 0`) ou sobra (`qtd > 0`) por lote: `compra_id`, `inventario_id`, `data`, `qtd`, `observacao` | SELECT/INSERT/UPDATE |
+
+- Trigger `aplicar_ajuste_estoque` (AFTER INSERT/UPDATE em `ajustes_estoque`): move `compras.qtd_disp` junto com o insert e devolve no soft delete; lote e quantidade do ajuste são imutáveis (`ajuste_imutavel`). O CHECK `0 <= qtd_disp <= qtd` do lote barra ajuste que não cabe.
+
 ### IA no follow-up (migrations `019`/`022`)
 Sem coluna nova em `followups` — a reescrita por IA é **sob demanda** (botão no modal, não automação em background; ver `business-rules.md` §6). `monjaro.config` ganhou as chaves `ai_chat_url`, `ai_chat_token`, `ai_model` (mesmo padrão RLS-deny das credenciais Evolution). Duas funções com `EXECUTE` liberado pro `anon` (únicas nesse caso — as demais de IA/envio são internas):
 - `monjaro.iniciar_reescrita_ia(rascunho, nome_cliente) RETURNS BIGINT` — dispara o `pg_net` e devolve o `request_id` na hora.

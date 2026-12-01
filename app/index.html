@@ -29,153 +29,44 @@
 
   <!-- ===== Shell ===== -->
   <div id="app" class="hidden">
-    <header class="header">
-      <div>
-        <h1>Gestão Mounjaro</h1>
-        <div class="subtitle">vendas · estoque · recompra</div>
-      </div>
-      <div class="header-actions">
-        <button id="btn-tema" class="btn-icon" aria-label="Alternar tema">🌙</button>
-        <button id="btn-logout" class="btn-icon" aria-label="Sair">⏻</button>
-      </div>
-    </header>
-
     <main>
-      <!-- ===== Início ===== -->
-      <section id="page-inicio" class="page active">
-        <div class="summary-grid">
-          <div class="summary-card"><div class="label">Clientes ativos</div><div class="value" id="kpi-clientes">—</div></div>
-          <div class="summary-card"><div class="label">Estoque livre</div><div class="value" id="kpi-estoque">—</div></div>
-          <div class="summary-card"><div class="label">A receber</div><div class="value" id="kpi-areceber" style="color: var(--warning)">—</div></div>
-          <div class="summary-card"><div class="label">Lucro</div><div class="value" id="kpi-lucro">—</div></div>
-        </div>
-        <div class="section-title">Funil de vendas</div>
-        <div class="form-hint" style="margin:-4px 0 10px">Segure um card para pegá-lo e toque na fase de destino.</div>
-        <div id="funil-indicador" class="kanban-indicator" aria-label="Fases do funil"></div>
-        <div id="funil" class="kanban"></div>
-      </section>
-
-      <!-- ===== Clientes ===== -->
-      <section id="page-clientes" class="page">
-        <div class="page-title-row">
-          <div class="page-title">Clientes</div>
-          <div class="page-tools">
-            <button class="btn btn-outline btn-sm" id="btn-importar-clientes">Importar</button>
-            <button class="btn btn-add" id="btn-novo-cliente" aria-label="Novo cliente">+</button>
-          </div>
-        </div>
-        <!-- fallback quando não há Contact Picker (desktop): CSV nome,contato -->
-        <input type="file" id="csv-clientes" accept=".csv,.vcf,text/csv,text/vcard,text/x-vcard" class="hidden">
-        <div class="form-group">
-          <input type="search" id="busca-clientes" class="form-input" placeholder="Buscar por nome..." aria-label="Buscar clientes por nome" autocomplete="off">
-        </div>
-        <div id="filtro-clientes" style="margin:-6px 0 10px"></div>
-        <div id="lista-clientes"></div>
-      </section>
-
-      <!-- ===== Pedidos ===== -->
-      <section id="page-pedidos" class="page">
-        <div class="page-title-row">
-          <div class="page-title">Pedidos</div>
-          <button class="btn btn-add" id="btn-novo-pedido" aria-label="Novo pedido">+</button>
-        </div>
-        <div class="tabs" id="tabs-pedidos">
-          <button class="tab active" data-filtro="todos">Todos</button>
-          <button class="tab" data-filtro="pendentes">Pendentes</button>
-          <button class="tab" data-filtro="entregar">A entregar</button>
-        </div>
-        <div id="lista-pedidos"></div>
-      </section>
-
-      <!-- ===== Lotes ===== -->
-      <section id="page-lotes" class="page">
-        <div class="page-title-row">
-          <div class="page-title">Lotes</div>
-          <button class="btn btn-add" id="btn-novo-lote" aria-label="Novo lote">+</button>
-        </div>
-        <div id="lista-lotes"></div>
-      </section>
-
-      <!-- ===== Financeiro ===== -->
-      <section id="page-financeiro" class="page">
-        <div class="page-title">Financeiro</div>
-        <div class="summary-grid" style="margin-top: 14px">
-          <div class="summary-card"><div class="label">Investido</div><div class="value" id="fin-investido">—</div></div>
-          <div class="summary-card"><div class="label">Recebido</div><div class="value" style="color: var(--success)" id="fin-recebido">—</div></div>
-          <div class="summary-card"><div class="label">A receber</div><div class="value" style="color: var(--warning)" id="fin-areceber">—</div></div>
-          <div class="summary-card"><div class="label">Lucro líquido</div><div class="value" id="fin-lucro">—</div></div>
-        </div>
-
-        <!-- Conciliação: baixa, extrato do Mercado Pago e contas a pagar (conciliacao.js) -->
-        <div class="section-title">Conciliação</div>
-        <div class="form-hint" id="conc-status" style="margin:-4px 0 10px"></div>
-        <div id="conc-alertas"></div>
-        <div class="summary-grid conc-kpis">
-          <div class="summary-card"><div class="label">A conciliar</div><div class="value" id="conc-kpi-conciliar">—</div><div class="form-hint" id="conc-kpi-conciliar-qtd"></div></div>
-          <div class="summary-card"><div class="label">A receber</div><div class="value" style="color: var(--warning)" id="conc-kpi-receber">—</div></div>
-          <div class="summary-card" style="grid-column: 1 / -1"><div class="label">Contas a pagar (lotes)</div><div class="value" style="color: var(--danger)" id="conc-kpi-pagar">—</div></div>
-        </div>
-        <div class="tabs conc-tabs" id="tabs-conciliacao">
-          <button class="tab active" type="button" data-aba="conciliar">A conciliar</button>
-          <button class="tab" type="button" data-aba="receber">A receber</button>
-          <button class="tab" type="button" data-aba="pagar">A pagar</button>
-          <button class="tab" type="button" data-aba="conciliado">Conciliado</button>
-        </div>
-        <div class="form-group hidden" style="margin-bottom:10px">
-          <input class="form-input" id="conc-mes" type="month" aria-label="Mês das baixas">
-        </div>
-        <div id="conc-lista"></div>
-        <div class="summary-grid">
-          <div class="summary-card"><div class="label">Ticket médio</div><div class="value" id="fin-ticket-medio">—</div></div>
-          <div class="summary-card"><div class="label">Margem</div><div class="value" id="fin-margem">—</div></div>
-          <div class="summary-card" style="grid-column: 1 / -1">
-            <div class="label">Variação vs. mês anterior</div>
-            <div class="value" id="fin-variacao">—</div>
-          </div>
-        </div>
-        <div class="section-title">Tendência mensal</div>
-        <div class="card" id="fin-grafico-tendencia"></div>
-        <div class="section-title">Lucro por lote</div>
-        <div id="lista-fin-lotes"></div>
-        <div class="section-title">Lucro por cliente</div>
-        <div id="lista-fin-clientes"></div>
-        <div class="page-title-row">
-          <div class="section-title" style="margin-bottom:0">Lançamentos avulsos</div>
-          <button class="btn btn-add" id="btn-novo-lancamento" aria-label="Novo lançamento">+</button>
-        </div>
-        <div id="lista-fin-lancamentos"></div>
-        <div class="section-title">Indicações do mês</div>
-        <div class="form-group" style="margin-bottom:10px">
-          <input class="form-input" id="fin-mes-indicacoes" type="month" aria-label="Mês das indicações">
-        </div>
-        <div id="lista-fin-indicacoes"></div>
-      </section>
+      <section class="tela ativa" id="tela-hoje" aria-label="Hoje"></section>
+      <section class="tela" id="tela-clientes" aria-label="Clientes"></section>
+      <section class="tela" id="tela-vendas" aria-label="Vendas"></section>
+      <section class="tela" id="tela-estoque" aria-label="Estoque"></section>
+      <section class="tela" id="tela-dinheiro" aria-label="Dinheiro"></section>
     </main>
-
-    <!-- ===== Bottom nav ===== -->
-    <nav class="bottom-nav">
-      <button class="nav-item active" data-page="page-inicio" aria-current="page">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-        Início
+    <nav class="abas" id="abas" aria-label="Seções">
+      <button type="button" data-tela="hoje" aria-current="page">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-8.5Z"/></svg>
+        <span>Hoje</span>
       </button>
-      <button class="nav-item" data-page="page-clientes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        Clientes
+      <button type="button" data-tela="clientes">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.5 3.3-5.5 6.5-5.5s5.9 2 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.8c1.7.8 2.8 2.6 3 5.2"/></svg>
+        <span>Clientes</span><span class="contador hidden" id="contador-clientes"></span>
       </button>
-      <button class="nav-item" data-page="page-pedidos">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-        Pedidos
+      <button type="button" data-tela="vendas">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h6"/></svg>
+        <span>Vendas</span>
       </button>
-      <button class="nav-item" data-page="page-lotes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-        Lotes
+      <button type="button" data-tela="estoque">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5M12 13v8"/></svg>
+        <span>Estoque</span>
       </button>
-      <button class="nav-item" data-page="page-financeiro">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
-        Financeiro
+      <button type="button" data-tela="dinheiro">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><path d="M16 12.5h2M2.5 10h19"/></svg>
+        <span>Dinheiro</span>
       </button>
     </nav>
+    <button type="button" class="fab" id="fab-venda" aria-label="Nova venda">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span>Venda</span>
+    </button>
+    <input type="file" id="csv-clientes" accept=".csv,.vcf,text/csv,text/vcard,text/x-vcard" class="hidden">
   </div>
+
+  <div class="folha-scrim" id="folha-scrim" hidden></div>
+  <section class="folha" id="folha" role="dialog" aria-modal="true" hidden></section>
 
   <!-- ===== Modal: cliente ===== -->
   <div class="modal-overlay" id="modal-cliente" role="dialog" aria-modal="true" aria-labelledby="modal-cliente-titulo">
@@ -246,18 +137,6 @@
     </div>
   </div>
 
-  <!-- ===== Modal: detalhe do cliente (histórico completo) ===== -->
-  <div class="modal-overlay" id="modal-detalhe" role="dialog" aria-modal="true" aria-label="Detalhe do cliente">
-    <div class="modal">
-      <div class="modal-header">
-        <div class="modal-handle"></div>
-        <div class="modal-title">Cliente</div>
-        <button type="button" class="modal-close" data-close-modal="modal-detalhe" aria-label="Fechar detalhe do cliente">×</button>
-      </div>
-      <div id="detalhe-corpo"></div>
-    </div>
-  </div>
-
   <!-- ===== Modal: follow-up (agendar mensagem automática) ===== -->
   <div class="modal-overlay" id="modal-followup" role="dialog" aria-modal="true" aria-labelledby="modal-followup-titulo">
     <div class="modal">
@@ -279,65 +158,6 @@
           <div class="form-hint">Enviada automaticamente pelo WhatsApp (Evolution) por volta das 9h do dia escolhido.</div>
         </div>
         <div class="modal-actions"><button type="submit" class="btn btn-primary">Agendar</button></div>
-      </form>
-    </div>
-  </div>
-
-  <!-- ===== Modal: pedido ===== -->
-  <div class="modal-overlay" id="modal-pedido">
-    <div class="modal">
-      <div class="modal-handle"></div>
-      <div class="modal-title" id="modal-pedido-titulo">Novo pedido</div>
-      <form id="form-pedido">
-        <input type="hidden" id="pedido-id">
-        <div class="form-group">
-          <label class="form-label" for="pedido-cliente">Cliente *</label>
-          <select class="form-input" id="pedido-cliente" required></select>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" for="pedido-data">Data *</label>
-            <input class="form-input" id="pedido-data" type="date" required>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="pedido-qtd">Qtd</label>
-            <input class="form-input" id="pedido-qtd" type="number" inputmode="numeric" min="1" value="1">
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="pedido-valor">Valor (R$) *</label>
-          <input class="form-input" id="pedido-valor" type="text" inputmode="decimal" required>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="pedido-lote">Lote (baixa de estoque)</label>
-          <select class="form-input" id="pedido-lote"></select>
-          <div class="form-hint" id="pedido-lote-hint"></div>
-        </div>
-        <div class="form-row">
-          <div class="form-group">
-            <label class="form-label" for="pedido-pagamento">Pagamento</label>
-            <select class="form-input" id="pedido-pagamento">
-              <option value="pendente">Pendente</option>
-              <option value="parcial">Parcial</option>
-              <option value="pago">Pago</option>
-              <option value="bonificado">Bonificado</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="pedido-entrega">Entrega</label>
-            <select class="form-input" id="pedido-entrega">
-              <option value="aguardando">Aguardando</option>
-              <option value="separado">Separado</option>
-              <option value="entregue">Entregue</option>
-            </select>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label" for="pedido-dose">Dose (opcional)</label>
-          <input class="form-input" id="pedido-dose">
-        </div>
-        <button type="submit" class="btn btn-primary">Salvar</button>
-        <button type="button" class="btn btn-danger hidden" id="btn-remover-pedido" style="width:100%; margin-top:10px">Remover pedido</button>
       </form>
     </div>
   </div>
@@ -383,6 +203,10 @@
             <input class="form-input" id="lote-chegada" type="date">
           </div>
         </div>
+        <label class="form-checkbox" for="lote-a-caminho">
+          <input type="checkbox" id="lote-a-caminho">
+          <span>Ainda não chegou (fica fora do estoque livre)</span>
+        </label>
         <div class="form-group">
           <label class="form-label" for="lote-referencia">Referência (opcional)</label>
           <input class="form-input" id="lote-referencia" placeholder="ex.: Lote julho">
@@ -396,10 +220,13 @@
   </div>
 
   <!-- ===== Modal: lançamento avulso ===== -->
-  <div class="modal-overlay" id="modal-lancamento">
+  <div class="modal-overlay" id="modal-lancamento" role="dialog" aria-modal="true" aria-labelledby="modal-lancamento-titulo">
     <div class="modal">
-      <div class="modal-handle"></div>
-      <div class="modal-title" id="modal-lancamento-titulo">Novo lançamento</div>
+      <div class="modal-header">
+        <div class="modal-handle"></div>
+        <div class="modal-title" id="modal-lancamento-titulo">Novo lançamento</div>
+        <button type="button" class="modal-close" data-close-modal="modal-lancamento" aria-label="Fechar lançamento">×</button>
+      </div>
       <form id="form-lancamento">
         <input type="hidden" id="lancamento-id">
         <div class="form-group">
@@ -427,60 +254,10 @@
           <label class="form-label" for="lancamento-descricao">Descrição</label>
           <textarea class="form-input" id="lancamento-descricao" rows="2" placeholder="detalhe o lançamento"></textarea>
         </div>
-        <button type="submit" class="btn btn-primary">Salvar</button>
-        <button type="button" class="btn btn-danger hidden" id="btn-remover-lancamento" style="width:100%; margin-top:10px">Remover lançamento</button>
-      </form>
-    </div>
-  </div>
-
-  <!-- ===== Modal: baixa de pedido (manual ou casada com o extrato) ===== -->
-  <div class="modal-overlay" id="modal-baixa" role="dialog" aria-modal="true" aria-labelledby="modal-baixa-titulo">
-    <div class="modal">
-      <div class="modal-header">
-        <div class="modal-handle"></div>
-        <div class="modal-title" id="modal-baixa-titulo">Dar baixa</div>
-        <button type="button" class="modal-close" data-close-modal="modal-baixa" aria-label="Fechar baixa">×</button>
-      </div>
-      <form id="form-baixa">
-        <input type="hidden" id="baixa-pedido-id">
-        <input type="hidden" id="baixa-mp-id">
-        <div class="form-hint" id="baixa-contexto" style="margin-bottom:14px"></div>
-        <div class="form-group hidden" id="baixa-grupo-pedido">
-          <label class="form-label" for="baixa-pedido">Pedido *</label>
-          <select class="form-input" id="baixa-pedido"></select>
+        <button type="button" class="btn btn-danger btn-remover hidden" id="btn-remover-lancamento">Remover lançamento</button>
+        <div class="modal-actions">
+          <button type="submit" class="btn btn-primary">Salvar</button>
         </div>
-        <div class="form-group">
-          <label class="form-label" for="baixa-valor">Valor recebido (R$) *</label>
-          <input class="form-input" id="baixa-valor" type="text" inputmode="decimal" required>
-          <div class="form-hint">Pode ser parcial — o restante continua em aberto.</div>
-        </div>
-        <div id="baixa-grupo-manual">
-          <div class="form-row">
-            <div class="form-group">
-              <label class="form-label" for="baixa-data">Data *</label>
-              <input class="form-input" id="baixa-data" type="date">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="baixa-forma">Forma</label>
-              <select class="form-input" id="baixa-forma">
-                <option value="pix">Pix</option>
-                <option value="dinheiro">Dinheiro</option>
-                <option value="cartao">Cartão</option>
-                <option value="transferencia">Transferência</option>
-                <option value="outro">Outro</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="baixa-taxa">Taxa (R$)</label>
-            <input class="form-input" id="baixa-taxa" type="text" inputmode="decimal" placeholder="0,00">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="baixa-obs">Observação</label>
-            <input class="form-input" id="baixa-obs" placeholder="opcional">
-          </div>
-        </div>
-        <div class="modal-actions"><button type="submit" class="btn btn-primary">Registrar baixa</button></div>
       </form>
     </div>
   </div>
@@ -525,82 +302,6 @@
     </div>
   </div>
 
-  <!-- ===== Bootstrap: auth + navegação + init dos módulos ===== -->
-  <script type="module">
-    import { isAuthenticated, login, logout } from './js/auth.js';
-
-    const $login = document.getElementById('login');
-    const $app = document.getElementById('app');
-    const refreshers = {}; // page-id -> refresh()
-
-    async function iniciarApp() {
-      $login.classList.add('hidden');
-      $app.classList.remove('hidden');
-      // Módulos só carregam (e consultam o banco) depois do login.
-      const [clientes, pedidos, compras, financeiro, inicio] = await Promise.all([
-        import('./js/clientes.js'),
-        import('./js/pedidos.js'),
-        import('./js/compras.js'),
-        import('./js/financeiro.js'),
-        import('./js/inicio.js'),
-      ]);
-      refreshers['page-clientes'] = clientes.initClientes();
-      refreshers['page-pedidos'] = pedidos.initPedidos();
-      refreshers['page-lotes'] = compras.initCompras();
-      refreshers['page-financeiro'] = financeiro.initFinanceiro();
-      refreshers['page-inicio'] = inicio.initInicio();
-      refreshers['page-inicio']();
-    }
-
-    // Navegação: uma .page ativa por vez; refresh ao entrar na aba.
-    document.querySelectorAll('.nav-item').forEach((item) => {
-      item.addEventListener('click', () => {
-        document.querySelectorAll('.nav-item').forEach((n) => {
-          n.classList.remove('active');
-          n.removeAttribute('aria-current');
-        });
-        document.querySelectorAll('.page').forEach((p) => p.classList.remove('active'));
-        item.classList.add('active');
-        item.setAttribute('aria-current', 'page');
-        document.getElementById(item.dataset.page).classList.add('active');
-        refreshers[item.dataset.page]?.();
-      });
-    });
-
-    document.getElementById('login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const botao = e.currentTarget.querySelector('[type="submit"]');
-      if (botao.disabled) return;
-      botao.disabled = true;
-      botao.setAttribute('aria-busy', 'true');
-      try {
-        const ok = await login(document.getElementById('login-token').value.trim());
-        document.getElementById('login-error').classList.toggle('hidden', ok);
-        if (ok) iniciarApp();
-      } finally {
-        botao.disabled = false;
-        botao.removeAttribute('aria-busy');
-      }
-    });
-
-    const btnTema = document.getElementById('btn-tema');
-    const iconeTema = () => {
-      btnTema.textContent = document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙';
-    };
-    btnTema.addEventListener('click', () => {
-      const novo = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-      document.documentElement.dataset.theme = novo;
-      localStorage.setItem('monjaro.theme', novo);
-      iconeTema();
-    });
-    iconeTema();
-
-    document.getElementById('btn-logout').addEventListener('click', () => {
-      logout();
-      location.reload();
-    });
-
-    if (await isAuthenticated()) iniciarApp();
-  </script>
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>
