@@ -1,393 +1,299 @@
-// conciliacao.js — baixa de pedidos, fila "A conciliar" (extrato do Mercado
-// Pago), contas a pagar dos lotes e divergências. Regras em
-// business-rules.md §7; schema em sql/025_conciliacao.sql.
-// O Pix chega sem nome do pagador: o casamento é sempre confirmado pelo
-// operador — aqui só se SUGERE pedido por valor e data.
+// conciliacao.js — conferência do extrato do Mercado Pago: um pagamento por
+// vez, ligado a uma ou mais vendas. Regras em business-rules.md §9; schema
+// em sql/025 e 026. O Pix chega sem nome do pagador: o app só SUGERE (valor
+// igual, dois pedidos que somam o valor, data próxima) e o operador confirma.
 
-import { db, insert, softDelete, listView } from './db.js';
+import { db, insert, update, softDelete } from './db.js';
+import { carregarPedidos, carregarExtrato, filaDoExtrato, emAberto } from './dados.js';
 import {
-  el, renderInto, loadingState, errorState, fmtMoney, fmtData, hojeISO,
-  openModal, closeModal, toast, submitOnce, confirmar, parseDecimal,
-  parseDateLocal, diffDias,
+  el, fmtCurto, fmtData, fmtDiaSemana, parseDateLocal, diffDias, toast, linha, icone,
+  abrirFolha, fecharFolha, mudou, st, botaoAsync, primeiroNome, fimDoMes, confirmar as confirmarUI,
 } from './ui.js';
 
-const JANELA_SUGESTAO_DIAS = 45;
-const FORMAS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', transferencia: 'Transferência', outro: 'Outro' };
+const JANELA_DIAS = 45;
+const FORMAS = { pix: 'Pix', cartao: 'Cartão', dinheiro: 'Dinheiro', transferencia: 'Outro banco', outro: 'Outro' };
 
-// ---- Dados ----
 function unwrap({ data, error }) {
   if (error) throw new Error(error.message);
   return data;
 }
 
-export const pedidosFinanceiro = async () => unwrap(await db.from('v_pedido_financeiro')
-  .select('*, cliente:cliente_id(nome)').order('data', { ascending: false }));
+export const recebimentosDoMes = async (ym) => unwrap(await db.from('recebimentos')
+  .select('*, pedido:pedido_id(data, valor, cliente:cliente_id(nome))')
+  .eq('is_active', true).gte('data', `${ym}-01`).lte('data', fimDoMes(ym))
+  .order('data', { ascending: false }));
 
-const extratoMP = async () => unwrap(await db.from('v_mp_extrato')
-  .select('*').eq('status', 'approved').order('data', { ascending: false }));
+export const alertasConciliacao = async () => unwrap(await db.from('v_conciliacao_alertas').select('*'));
+export const statusExtrato = async () => unwrap(await db.from('v_mp_status').select('*'))?.[0] || null;
 
-const recebimentosDoMes = async (mesISO) => {
-  const [ano, mes] = mesISO.split('-').map(Number);
-  const fim = `${mesISO}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}`;
-  return unwrap(await db.from('recebimentos')
-    .select('*, pedido:pedido_id(data, valor, cliente:cliente_id(nome))')
-    .eq('is_active', true).gte('data', `${mesISO}-01`).lte('data', fim)
-    .order('data', { ascending: false }));
-};
-
-// Quanto do pedido ainda não foi casado com dinheiro (pendente/parcial
-// ou "pago" sem comprovante).
-const emAberto = (p) => Number(p.saldo) + Number(p.sem_comprovante);
-
-// Sugestão: valor igual primeiro, depois valor mais próximo, depois data
-// mais próxima. Só pedidos até 45 dias de distância do pagamento.
-export function sugerirPedidos(mp, pedidos, max = 3) {
-  const dataMp = parseDateLocal(mp.data_local);
-  const livre = Number(mp.a_conciliar);
-  return pedidos
-    .filter((p) => emAberto(p) > 0)
-    .map((p) => ({
-      p,
-      dias: Math.abs(diffDias(parseDateLocal(p.data), dataMp)),
-      dif: Math.abs(emAberto(p) - livre),
-    }))
-    .filter((s) => s.dias <= JANELA_SUGESTAO_DIAS)
-    .sort((a, b) => a.dif - b.dif || a.dias - b.dias)
-    .slice(0, max)
-    .map((s) => s.p);
+export function textoAlerta(a, pedidos) {
+  const ped = pedidos.find((p) => p.id === a.ref);
+  const nome = ped ? `${ped.cliente?.nome || '—'} (${fmtData(ped.data)})` : 'uma venda removida';
+  switch (a.tipo) {
+    case 'recebido_a_mais': return `A venda de ${nome} recebeu ${fmtCurto(a.valor)} a mais que o valor.`;
+    case 'pago_com_saldo': return `A venda de ${nome} está como paga, mas faltam ${fmtCurto(a.valor)} nas baixas.`;
+    case 'mp_estornado': return `Um pagamento do Mercado Pago com baixa de ${fmtCurto(a.valor)} foi estornado. Desfaça a baixa em "Baixas do mês".`;
+    case 'baixa_em_pedido_invalido': return `Há ${fmtCurto(a.valor)} de baixa numa venda removida ou que virou brinde. Desfaça a baixa em "Baixas do mês".`;
+    case 'lote_pago_a_mais': return `Um lote tem ${fmtCurto(a.valor)} pagos a mais que o custo.`;
+    default: return a.tipo;
+  }
 }
 
-const rotuloPedido = (p) => `${p.cliente?.nome || '—'} · ${fmtData(p.data)} · ${fmtMoney(p.valor)}`;
-const rotuloMp = (m) => `${m.metodo === 'pix' ? 'Pix' : 'Cartão'} de ${fmtData(m.data_local)} · ${fmtMoney(m.valor)}`;
-
-// ---- Tela ----
-export function initConciliacao({ onMudanca }) {
-  const elStatus = document.getElementById('conc-status');
-  const elAlertas = document.getElementById('conc-alertas');
-  const elLista = document.getElementById('conc-lista');
-  const tabs = [...document.querySelectorAll('#tabs-conciliacao .tab')];
-  const mesInput = document.getElementById('conc-mes');
-  mesInput.value = hojeISO().slice(0, 7);
-  let aba = 'conciliar';
-  let cache = null;
-  let mostrarIgnorados = false;
-
-  // ---- Modal de baixa (manual ou casada com o MP) ----
-  const formBaixa = document.getElementById('form-baixa');
-  const cb = {
-    pedidoId: document.getElementById('baixa-pedido-id'),
-    mpId: document.getElementById('baixa-mp-id'),
-    grupoPedido: document.getElementById('baixa-grupo-pedido'),
-    pedido: document.getElementById('baixa-pedido'),
-    contexto: document.getElementById('baixa-contexto'),
-    valor: document.getElementById('baixa-valor'),
-    grupoManual: document.getElementById('baixa-grupo-manual'),
-    data: document.getElementById('baixa-data'),
-    forma: document.getElementById('baixa-forma'),
-    taxa: document.getElementById('baixa-taxa'),
-    obs: document.getElementById('baixa-obs'),
-  };
-
-  function abrirBaixaManual(p) {
-    formBaixa.reset();
-    cb.pedidoId.value = p.pedido_id;
-    cb.mpId.value = '';
-    cb.grupoPedido.classList.add('hidden');
-    cb.grupoManual.classList.remove('hidden');
-    cb.contexto.textContent = `${rotuloPedido(p)} — em aberto ${fmtMoney(emAberto(p))}`;
-    cb.valor.value = String(emAberto(p)).replace('.', ',');
-    cb.data.value = hojeISO();
-    document.getElementById('modal-baixa-titulo').textContent = 'Dar baixa';
-    openModal('modal-baixa');
-  }
-
-  function abrirBaixaMp(m, pedidoSugerido) {
-    formBaixa.reset();
-    cb.mpId.value = m.mp_id;
-    cb.grupoManual.classList.add('hidden'); // data e taxa vêm do extrato
-    const abertos = cache.pedidos.filter((p) => emAberto(p) > 0);
-    cb.grupoPedido.classList.toggle('hidden', !!pedidoSugerido);
-    renderInto(cb.pedido, [
-      el('option', { value: '' }, 'Escolha o pedido'),
-      ...abertos.map((p) => el('option', { value: p.pedido_id }, `${rotuloPedido(p)} (aberto ${fmtMoney(emAberto(p))})`)),
-    ]);
-    const atualizar = () => {
-      const p = cache.pedidos.find((x) => x.pedido_id === (pedidoSugerido?.pedido_id || cb.pedido.value));
-      cb.pedidoId.value = p?.pedido_id || '';
-      const sugestao = p ? Math.min(emAberto(p), Number(m.a_conciliar)) : Number(m.a_conciliar);
-      cb.valor.value = String(sugestao).replace('.', ',');
-      cb.contexto.textContent = `${rotuloMp(m)} — disponível ${fmtMoney(m.a_conciliar)}`
-        + (p ? ` · pedido de ${p.cliente?.nome || '—'} em aberto ${fmtMoney(emAberto(p))}` : '');
-    };
-    cb.pedido.onchange = atualizar;
-    atualizar();
-    document.getElementById('modal-baixa-titulo').textContent = 'Conciliar pagamento';
-    openModal('modal-baixa');
-  }
-
-  submitOnce(formBaixa, async () => {
-    const valor = parseDecimal(cb.valor.value);
-    if (!cb.pedidoId.value) return toast('Escolha o pedido.');
-    if (!(valor > 0)) return toast('Valor inválido.');
-    const mp = cb.mpId.value ? cache.extrato.find((m) => String(m.mp_id) === cb.mpId.value) : null;
-    if (mp && valor > Number(mp.a_conciliar)) return toast(`Só há ${fmtMoney(mp.a_conciliar)} disponível nesse pagamento.`);
-    const linha = mp
-      ? { pedido_id: cb.pedidoId.value, mp_pagamento_id: mp.mp_id, valor_bruto: valor,
-          forma: mp.metodo === 'pix' ? 'pix' : 'cartao' }
-      : { pedido_id: cb.pedidoId.value, valor_bruto: valor, data: cb.data.value, forma: cb.forma.value,
-          taxa: parseDecimal(cb.taxa.value), observacao: cb.obs.value.trim() || null };
-    try {
-      await insert('recebimentos', linha);
-      closeModal('modal-baixa');
-      toast('Baixa registrada.');
-      onMudanca();
-    } catch (e) {
-      toast(e.message.includes('ja_conciliado') ? 'Esse pagamento já foi usado em outra baixa.'
-        : 'Não consegui registrar. Confere a conexão e tenta de novo.');
+// ---- Sugestões ----
+export function candidatos(mp, pedidos) {
+  const livre = Number(mp.a_conciliar);
+  const dataMp = parseDateLocal(mp.data_local);
+  const dist = (p) => Math.abs(diffDias(parseDateLocal(p.data), dataMp));
+  const abertos = pedidos.filter((p) => emAberto(p) > 0.005 && dist(p) <= JANELA_DIAS);
+  const lista = abertos.map((p) => ({ p, dif: Math.abs(emAberto(p) - livre), dist: dist(p) }))
+    .sort((a, b) => a.dif - b.dif || a.dist - b.dist);
+  let combo = null;
+  if (!lista.some((c) => c.dif < 0.01)) {
+    // dois pedidos que juntos fecham o valor, preferindo os mais próximos da data
+    const perto = [...abertos].sort((a, b) => dist(a) - dist(b)).slice(0, 40);
+    for (let i = 0; i < perto.length && !combo; i++) {
+      for (let j = i + 1; j < perto.length; j++) {
+        if (Math.abs(emAberto(perto[i]) + emAberto(perto[j]) - livre) < 0.01) { combo = [perto[i].id, perto[j].id]; break; }
+      }
     }
-  });
-
-  // ---- Modal de pagamento ao fornecedor ----
-  const formPl = document.getElementById('form-pagamento-lote');
-  const cp = {
-    compra: document.getElementById('pl-compra-id'),
-    contexto: document.getElementById('pl-contexto'),
-    valor: document.getElementById('pl-valor'),
-    data: document.getElementById('pl-data'),
-    forma: document.getElementById('pl-forma'),
-    obs: document.getElementById('pl-obs'),
-  };
-  function abrirPagamentoLote(l) {
-    formPl.reset();
-    cp.compra.value = l.compra_id;
-    cp.contexto.textContent = `${l.referencia || `Lote de ${fmtData(l.data)}`} — falta ${fmtMoney(l.a_pagar)} de ${fmtMoney(l.custo_total)}`;
-    cp.valor.value = String(l.a_pagar).replace('.', ',');
-    cp.data.value = hojeISO();
-    openModal('modal-pagamento-lote');
   }
-  submitOnce(formPl, async () => {
-    const valor = parseDecimal(cp.valor.value);
-    if (!(valor > 0)) return toast('Valor inválido.');
-    try {
-      await insert('pagamentos_lote', {
-        compra_id: cp.compra.value, valor, data: cp.data.value, forma: cp.forma.value,
-        observacao: cp.obs.value.trim() || null,
+  return { lista, combo };
+}
+
+const situacaoVenda = (p) => {
+  if (p.pagamento === 'pago') return 'marcada paga';
+  if (p.pagamento === 'parcial') return `falta ${fmtCurto(p.saldo)}`;
+  return 'ainda não pagou';
+};
+
+// ---- Conferência (folha cheia) ----
+export async function abrirConferencia() {
+  let pedidos;
+  let extrato;
+  const carregar = async () => { [pedidos, extrato] = await Promise.all([carregarPedidos(), carregarExtrato()]); };
+  try {
+    await carregar();
+  } catch {
+    toast('Não consegui ler o extrato. Confere a conexão.');
+    return;
+  }
+  const fila = () => filaDoExtrato(extrato);
+  const estado = { idx: 0, sel: [], buscando: false, busca: '', total: fila().length, feitos: 0 };
+  const preSelecionar = (mp) => {
+    if (!mp) { estado.sel = []; return; }
+    const { lista, combo } = candidatos(mp, pedidos);
+    estado.sel = combo ? [...combo] : lista[0] && lista[0].dif < 0.01 ? [lista[0].p.id] : [];
+  };
+  preSelecionar(fila()[0]);
+
+  const proximo = () => {
+    const f = fila();
+    if (estado.idx >= f.length) estado.idx = 0;
+    estado.buscando = false;
+    estado.busca = '';
+    preSelecionar(f[estado.idx]);
+    desenhar();
+  };
+
+  function desenhar() {
+    const f = fila();
+    if (!f.length) {
+      abrirFolha({
+        titulo: 'Conferir Mercado Pago',
+        cheia: true,
+        corpo: el('div', { class: 'feito' }, el('div', { class: 'ic' }, icone('check', 30)),
+          el('div', { class: 't' }, 'Tudo conferido'),
+          el('div', { class: 'dica' }, 'Todo pagamento do Mercado Pago está ligado a uma venda ou marcado como "não é venda".')),
+        rodape: [el('button', { class: 'btn btn-primary', type: 'button', onclick: fecharFolha }, 'Fechar')],
       });
-      closeModal('modal-pagamento-lote');
-      toast('Pagamento registrado.');
-      onMudanca();
-    } catch {
-      toast('Não consegui registrar. Confere a conexão e tenta de novo.');
+      return;
     }
-  });
+    if (estado.idx >= f.length) estado.idx = 0;
+    const mp = f[estado.idx];
+    const livre = Number(mp.a_conciliar);
+    const { lista, combo } = candidatos(mp, pedidos);
+    const termo = estado.busca.trim().toLowerCase();
+    const porId = new Map(pedidos.map((p) => [p.id, p]));
+    const opcoes = estado.buscando
+      ? pedidos.filter((p) => emAberto(p) > 0.005 && (!termo || (p.cliente?.nome || '').toLowerCase().includes(termo))).slice(0, 15)
+      : [...new Set([...(combo || []), ...estado.sel, ...lista.slice(0, 4).map((c) => c.p.id)])].map((id) => porId.get(id)).filter(Boolean);
+    const soma = estado.sel.reduce((s, id) => s + (porId.has(id) ? emAberto(porId.get(id)) : 0), 0);
+    let resumo;
+    if (!estado.sel.length) resumo = el('div', { class: 'soma' }, 'Toque na venda que esse pagamento quita.');
+    else if (Math.abs(soma - livre) < 0.01) resumo = el('div', { class: 'soma ok' }, icone('check', 16), `Fecha certinho: ${fmtCurto(soma)}`);
+    else if (soma < livre) resumo = el('div', { class: 'soma warn' }, `Marcado ${fmtCurto(soma)} de ${fmtCurto(livre)}. Sobram ${fmtCurto(livre - soma)} neste pagamento para outra venda depois.`);
+    else resumo = el('div', { class: 'soma warn' }, `Marcado ${fmtCurto(soma)}, mas o pagamento é ${fmtCurto(livre)}. A última venda marcada fica com pagamento parcial.`);
+    const tag = (p) => {
+      if (!estado.buscando && combo?.includes(p.id)) return el('span', { class: 'tag junto' }, 'juntas fecham o valor');
+      if (Math.abs(emAberto(p) - livre) < 0.01) return el('span', { class: 'tag igual' }, 'valor igual');
+      return null;
+    };
+    const metodo = mp.metodo === 'pix' ? 'Pix' : mp.metodo === 'cartao' ? 'Cartão' : (mp.metodo || 'Pagamento');
+    const posicao = Math.min(estado.feitos + estado.idx + 1, Math.max(estado.total, 1));
+    abrirFolha({
+      titulo: 'Conferir Mercado Pago',
+      cheia: true,
+      manterRolagem: true,
+      extra: el('span', { class: 'dica num', style: 'white-space:nowrap' }, `${posicao} de ${estado.total}`),
+      progresso: estado.total ? (estado.feitos / estado.total) * 100 : 0,
+      corpo: [
+        el('div', { class: 'grupo pix' },
+          el('span', { class: 'k' }, `${metodo} recebido · ${fmtDiaSemana(mp.data_local)}`),
+          el('span', { class: 'grande' }, fmtCurto(livre)),
+          el('span', { class: 's' }, [
+            Number(mp.conciliado) > 0 ? `resto de ${fmtCurto(mp.valor)}` : null,
+            Number(mp.taxa) > 0 ? `taxa ${fmtCurto(mp.taxa)}` : null,
+            Number(mp.reembolsado) > 0 ? `${fmtCurto(mp.reembolsado)} estornado` : null,
+            mp.metodo === 'pix' ? 'o Pix não informa quem pagou' : null,
+            mp.descricao || null,
+          ].filter(Boolean).join(' · '))),
+        el('section', {},
+          el('div', { class: 'rotulo' }, 'De qual venda é?', estado.buscando ? null : el('span', { class: 'dica', style: 'text-transform:none;letter-spacing:0;font-weight:500' }, 'pode marcar mais de uma')),
+          estado.buscando ? el('div', { class: 'busca-wrap', style: 'margin-bottom:10px' }, icone('busca', 18), el('input', {
+            class: 'busca', id: 'cf-busca', type: 'search', placeholder: 'Nome do cliente', autocomplete: 'off', value: estado.busca,
+            oninput: (e) => { estado.busca = e.target.value; const pos = e.target.selectionStart; desenhar(); const i = document.getElementById('cf-busca'); i.focus(); i.setSelectionRange(pos, pos); },
+          })) : null,
+          el('div', { class: 'grupo', role: 'group' }, opcoes.length ? opcoes.map((p) => el('button', {
+            class: 'opc', type: 'button', role: 'checkbox', 'aria-checked': String(estado.sel.includes(p.id)),
+            onclick: () => {
+              estado.sel = estado.sel.includes(p.id) ? estado.sel.filter((x) => x !== p.id) : [...estado.sel, p.id];
+              desenhar();
+            },
+          },
+          el('span', { class: 'caixa' }, icone('check', 16)),
+          el('div', { class: 'principal' },
+            el('div', { class: 't' }, p.cliente?.nome || '—', tag(p)),
+            el('div', { class: 's' }, `venda de ${fmtData(p.data)} · ${p.qtd} un · ${situacaoVenda(p)}`)),
+          el('div', { class: 'v' }, fmtCurto(emAberto(p)))))
+            : el('div', { class: 'vazio-linha' }, estado.buscando ? 'Nenhuma venda em aberto com esse nome.' : 'Nenhuma venda em aberto perto dessa data.')),
+          el('button', {
+            class: 'link', type: 'button', style: 'margin-top:6px',
+            onclick: () => { estado.buscando = !estado.buscando; estado.busca = ''; desenhar(); if (estado.buscando) document.getElementById('cf-busca')?.focus(); },
+          }, estado.buscando ? '← Voltar às sugestões' : 'Não está aqui? Buscar outra venda')),
+        resumo,
+      ],
+      rodape: [
+        botaoAsync({ class: 'btn btn-ghost' }, 'Não é venda', () => naoEVenda(mp)),
+        el('button', { class: 'btn btn-ghost', type: 'button', onclick: () => { estado.idx += 1; proximo(); } }, 'Pular'),
+        botaoAsync({ class: 'btn btn-primary', disabled: !estado.sel.length }, 'Confirmar', () => ligar(mp)),
+      ],
+    });
+  }
 
-  // ---- Ações de linha ----
-  async function ignorar(m, valor) {
-    if (valor && !await confirmar(`${rotuloMp(m)} não é venda de Mounjaro? Ele sai da fila "A conciliar".`, { rotulo: 'Não é venda', perigo: false })) return;
+  async function naoEVenda(mp) {
     try {
-      const { error } = await db.from('mp_pagamentos').update({ ignorado: valor }).eq('mp_id', m.mp_id);
+      const { error } = await db.from('mp_pagamentos').update({ ignorado: true }).eq('mp_id', mp.mp_id);
       if (error) throw error;
-      toast(valor ? 'Fora da fila.' : 'Voltou para a fila.');
-      onMudanca();
+      await carregar();
+      estado.feitos += 1;
+      mudou();
+      proximo();
+      toast(`${fmtCurto(mp.a_conciliar)} de ${fmtData(mp.data_local)} fora da lista.`, {
+        acao: {
+          fn: async () => {
+            const { error: e2 } = await db.from('mp_pagamentos').update({ ignorado: false }).eq('mp_id', mp.mp_id);
+            if (e2) throw e2;
+            await carregar();
+            estado.feitos = Math.max(0, estado.feitos - 1);
+            mudou();
+            proximo();
+          },
+        },
+      });
     } catch {
       toast('Não consegui salvar. Tenta de novo.');
     }
   }
 
-  async function desfazer(r) {
-    const nome = r.pedido?.cliente?.nome || '—';
-    if (!await confirmar(`Desfazer a baixa de ${fmtMoney(r.valor_bruto)} de ${nome}? O status do pedido não muda — ajuste em Pedidos se precisar.`, { rotulo: 'Desfazer' })) return;
+  async function ligar(mp) {
+    const porId = new Map(pedidos.map((p) => [p.id, p]));
+    let resto = Number(mp.a_conciliar);
+    const criados = [];
+    const antes = new Map();
+    const nomes = [];
     try {
-      await softDelete('recebimentos', r.id);
-      toast('Baixa desfeita.');
-      onMudanca();
-    } catch {
-      toast('Não consegui desfazer. Tenta de novo.');
-    }
-  }
-
-  // ---- Cards ----
-  function cardMp(m) {
-    const sugestoes = sugerirPedidos(m, cache.pedidos);
-    const parcial = Number(m.conciliado) > 0;
-    return el('div', { class: 'list-item conc-item' },
-      el('div', { class: 'info' },
-        el('div', { class: 'title' }, `${fmtMoney(m.a_conciliar)}${parcial ? ` de ${fmtMoney(m.valor)}` : ''}`),
-        el('div', { class: 'sub' }, `${m.metodo === 'pix' ? 'Pix' : 'Cartão'} de ${fmtData(m.data_local)}${Number(m.taxa) > 0 ? ` · taxa ${fmtMoney(m.taxa)}` : ''}${m.descricao ? ` · ${m.descricao}` : ''}`),
-        sugestoes.length
-          ? el('div', { class: 'conc-sugestoes' },
-              el('div', { class: 'form-hint' }, 'Parece ser:'),
-              ...sugestoes.map((p) => el('button', {
-                class: 'btn btn-outline btn-sm conc-sugestao', type: 'button',
-                onclick: () => abrirBaixaMp(m, p),
-              }, `${p.cliente?.nome || '—'} · ${fmtData(p.data)} · aberto ${fmtMoney(emAberto(p))}`)))
-          : el('div', { class: 'form-hint' }, 'Nenhum pedido em aberto com valor/data parecidos.')),
-      el('div', { class: 'actions' },
-        el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => abrirBaixaMp(m, null) }, 'Outro pedido'),
-        el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => ignorar(m, true) }, 'Não é venda')));
-  }
-
-  function cardIgnorado(m) {
-    return el('div', { class: 'list-item' },
-      el('div', { class: 'info' },
-        el('div', { class: 'title' }, fmtMoney(m.valor)),
-        el('div', { class: 'sub' }, `${rotuloMp(m)}${m.descricao ? ` · ${m.descricao}` : ''}`)),
-      el('div', { class: 'actions' },
-        el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => ignorar(m, false) }, 'Voltar à fila')));
-  }
-
-  function cardAReceber(p) {
-    const recebido = Number(p.recebido_bruto);
-    return el('div', { class: 'list-item' },
-      el('div', { class: 'info' },
-        el('div', { class: 'title' }, p.cliente?.nome || '—'),
-        el('div', { class: 'sub' }, `${fmtData(p.data)} · ${fmtMoney(p.valor)}${recebido > 0 ? ` · recebido ${fmtMoney(recebido)}` : ''}`),
-        el('div', { class: 'badges' },
-          el('span', { class: `badge ${p.pagamento === 'pago' ? 'badge-gray' : 'badge-yellow'}` },
-            p.pagamento === 'pago' ? 'pago sem comprovante' : `falta ${fmtMoney(p.saldo)}`))),
-      el('div', { class: 'actions' },
-        el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => abrirBaixaManual(p) }, 'Dar baixa')));
-  }
-
-  function cardAPagar(l) {
-    return el('div', { class: 'list-item' },
-      el('div', { class: 'info' },
-        el('div', { class: 'title' }, l.referencia || `Lote de ${fmtData(l.data)}`),
-        el('div', { class: 'sub' }, `custo ${fmtMoney(l.custo_total)} · pago ${fmtMoney(l.pago_registrado)}`),
-        el('div', { class: 'badges' }, el('span', { class: 'badge badge-red' }, `falta ${fmtMoney(l.a_pagar)}`))),
-      el('div', { class: 'actions' },
-        el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => abrirPagamentoLote(l) }, 'Pagar')));
-  }
-
-  function cardRecebimento(r) {
-    const taxa = Number(r.taxa);
-    return el('div', { class: 'list-item' },
-      el('div', { class: 'info' },
-        el('div', { class: 'title' }, r.pedido?.cliente?.nome || '—'),
-        el('div', { class: 'sub' },
-          `${fmtData(r.data)} · ${FORMAS[r.forma] || r.forma}${taxa > 0 ? ` · taxa ${fmtMoney(taxa)}` : ''}${r.observacao ? ` · ${r.observacao}` : ''}`),
-        el('div', { class: 'badges' },
-          el('span', { class: `badge ${r.mp_pagamento_id ? 'badge-purple' : 'badge-gray'}` },
-            r.mp_pagamento_id ? 'extrato MP' : 'manual'))),
-      el('div', { class: 'actions' },
-        el('div', { class: 'title', style: 'color: var(--success)' }, fmtMoney(r.valor_liquido)),
-        el('button', { class: 'btn btn-outline btn-sm', type: 'button', onclick: () => desfazer(r) }, 'Desfazer')));
-  }
-
-  function textoAlerta(a) {
-    const ped = cache.pedidos.find((p) => p.pedido_id === a.ref);
-    const nome = ped ? `${ped.cliente?.nome || '—'} (${fmtData(ped.data)})` : 'pedido removido';
-    switch (a.tipo) {
-      case 'recebido_a_mais': return `Pedido de ${nome} recebeu ${fmtMoney(a.valor)} a mais que o valor.`;
-      case 'pago_com_saldo': return `Pedido de ${nome} está pago, mas faltam ${fmtMoney(a.valor)} nas baixas.`;
-      case 'mp_estornado': return `Um pagamento do Mercado Pago com baixa de ${fmtMoney(a.valor)} foi estornado (total ou parcial) — revise a baixa em Conciliado.`;
-      case 'baixa_em_pedido_invalido': return `Há ${fmtMoney(a.valor)} de baixa em um pedido que foi removido ou bonificado — desfaça a baixa em Conciliado.`;
-      case 'lote_pago_a_mais': return `Um lote tem ${fmtMoney(a.valor)} pagos a mais que o custo.`;
-      default: return a.tipo;
-    }
-  }
-
-  // ---- Render ----
-  function renderStatus(status) {
-    const s = status?.[0];
-    const quando = s?.ultima_sincronizacao
-      ? new Date(s.ultima_sincronizacao).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
-      : 'ainda não sincronizou';
-    const erroRecente = s?.ultimo_erro && s.ultimo_erro_em && (!s.ultima_sincronizacao || s.ultimo_erro_em > s.ultima_sincronizacao);
-    renderInto(elStatus, [
-      el('span', {}, `Extrato Mercado Pago · atualizado ${quando}`),
-      erroRecente ? el('span', { class: 'badge badge-red', style: 'margin-left:6px' }, 'falha na última leitura') : null,
-    ]);
-  }
-
-  function renderAba() {
-    if (!cache) return;
-    const { pedidos, extrato, lotes, recebidos } = cache;
-    if (aba === 'conciliar') {
-      const fila = extrato.filter((m) => !m.ignorado && Number(m.a_conciliar) > 0);
-      const ignorados = extrato.filter((m) => m.ignorado);
-      const nodes = fila.length ? fila.map(cardMp)
-        : [el('div', { class: 'empty' }, el('div', { class: 'icon', 'aria-hidden': 'true' }, '✅'), el('div', {}, 'Nada a conciliar no extrato.'))];
-      if (ignorados.length) {
-        nodes.push(el('button', {
-          class: 'btn btn-outline btn-sm', type: 'button', style: 'margin-top:8px',
-          onclick: () => { mostrarIgnorados = !mostrarIgnorados; renderAba(); },
-        }, mostrarIgnorados ? 'Esconder os que não são venda' : `Ver os que não são venda (${ignorados.length})`));
-        if (mostrarIgnorados) nodes.push(...ignorados.map(cardIgnorado));
+      for (const id of estado.sel) {
+        if (resto <= 0.005) break;
+        const p = porId.get(id);
+        if (!p) continue;
+        const valor = Math.round(Math.min(resto, emAberto(p)) * 100) / 100;
+        if (valor <= 0) continue;
+        antes.set(p.id, p.pagamento);
+        // taxa e data vêm do extrato (trigger validar_recebimento)
+        criados.push(await insert('recebimentos', {
+          pedido_id: p.id, mp_pagamento_id: mp.mp_id, valor_bruto: valor,
+          forma: mp.metodo === 'pix' ? 'pix' : 'cartao',
+        }));
+        resto -= valor;
+        nomes.push(primeiroNome(p.cliente?.nome));
       }
-      renderInto(elLista, nodes);
-    } else if (aba === 'receber') {
-      const pendentes = pedidos.filter((p) => Number(p.saldo) > 0);
-      const semComprovante = pedidos.filter((p) => Number(p.sem_comprovante) > 0);
-      const nodes = pendentes.length ? pendentes.map(cardAReceber)
-        : [el('div', { class: 'empty' }, el('div', { class: 'icon', 'aria-hidden': 'true' }, '🎉'), el('div', {}, 'Nenhum pedido pendente de pagamento.'))];
-      if (semComprovante.length) {
-        const total = semComprovante.reduce((s, p) => s + Number(p.sem_comprovante), 0);
-        nodes.push(
-          el('div', { class: 'section-title' }, `Pagos sem comprovante · ${semComprovante.length} · ${fmtMoney(total)}`),
-          el('div', { class: 'form-hint', style: 'margin:-6px 0 10px' },
-            'Marcados como pagos, mas ainda sem baixa casada. Concilie pela aba "A conciliar" ou dê baixa manual (dinheiro, outro banco).'),
-          ...semComprovante.map(cardAReceber));
-      }
-      renderInto(elLista, nodes);
-    } else if (aba === 'pagar') {
-      const abertos = lotes.filter((l) => Number(l.a_pagar) > 0);
-      renderInto(elLista, abertos.length ? abertos.map(cardAPagar)
-        : [el('div', { class: 'empty' }, el('div', { class: 'icon', 'aria-hidden': 'true' }, '📦'), el('div', {}, 'Nenhum lote com pagamento em aberto.'))]);
-    } else {
-      const bruto = recebidos.reduce((s, r) => s + Number(r.valor_bruto), 0);
-      const taxas = recebidos.reduce((s, r) => s + Number(r.taxa), 0);
-      renderInto(elLista, [
-        el('div', { class: 'form-hint', style: 'margin-bottom:10px' },
-          `${recebidos.length} baixa(s) · bruto ${fmtMoney(bruto)} · taxas ${fmtMoney(taxas)} · líquido ${fmtMoney(bruto - taxas)}`),
-        ...(recebidos.length ? recebidos.map(cardRecebimento)
-          : [el('div', { class: 'empty' }, el('div', { class: 'icon', 'aria-hidden': 'true' }, '🧾'), el('div', {}, 'Nenhuma baixa neste mês.'))]),
-      ]);
+    } catch (e) {
+      // desfaz o que entrou pela metade: ou liga tudo, ou nada
+      for (const r of criados) { try { await softDelete('recebimentos', r.id); } catch { /* segue */ } }
+      const msg = String(e.message || '');
+      toast(msg.includes('ja_conciliado') ? 'Esse pagamento já foi usado em outra baixa. Atualizei a lista.'
+        : msg.includes('indisponivel') ? 'Esse pagamento não está mais disponível (estornado ou fora da lista).'
+          : 'Não consegui ligar. Confere a conexão e tenta de novo.');
+      await carregar().catch(() => {});
+      proximo();
+      return;
     }
-    mesInput.closest('.form-group').classList.toggle('hidden', aba !== 'conciliado');
+    await carregar().catch(() => {});
+    if (!fila().some((x) => x.mp_id === mp.mp_id)) estado.feitos += 1;
+    mudou();
+    proximo();
+    toast(`Ligado a ${nomes.join(' e ')}.`, {
+      acao: {
+        fn: async () => {
+          for (const r of criados) await softDelete('recebimentos', r.id);
+          // o banco só promove o status; o desfazer devolve o anterior
+          for (const [id, pag] of antes) await update('pedidos', id, { pagamento: pag });
+          await carregar();
+          estado.feitos = Math.max(0, estado.feitos - 1);
+          mudou();
+          proximo();
+        },
+      },
+    });
   }
 
-  tabs.forEach((t) => t.addEventListener('click', () => {
-    tabs.forEach((x) => x.classList.toggle('active', x === t));
-    aba = t.dataset.aba;
-    renderAba();
-  }));
-  mesInput.addEventListener('change', async () => {
-    try {
-      cache.recebidos = await recebimentosDoMes(mesInput.value || hojeISO().slice(0, 7));
-      renderAba();
-    } catch {
-      errorState(elLista, refresh);
-    }
+  desenhar();
+}
+
+// ---- Listas usadas no Dinheiro ----
+export function linhaBaixa(r, aoDesfazer) {
+  const taxa = Number(r.taxa);
+  return linha({
+    titulo: r.pedido?.cliente?.nome || '—',
+    sub: [`${fmtData(r.data)} · ${FORMAS[r.forma] || r.forma}${taxa > 0 ? ` · taxa ${fmtCurto(taxa)}` : ''} · `,
+      r.mp_pagamento_id ? st('ok', 'extrato MP') : st('muted', 'manual')],
+    fim: el('div', { class: 'fim' }, el('div', { class: 'v' }, fmtCurto(r.valor_liquido))),
+    acao: botaoAsync({ class: 'pilula' }, 'Desfazer', async () => {
+      if (!await confirmarUI(`Desfazer a baixa de ${fmtCurto(r.valor_bruto)} de ${r.pedido?.cliente?.nome || '—'}? O status da venda não muda sozinho: ajuste na venda se precisar.`, { rotulo: 'Desfazer' })) return;
+      try {
+        await softDelete('recebimentos', r.id);
+        toast('Baixa desfeita.');
+        aoDesfazer?.();
+      } catch {
+        toast('Não consegui desfazer. Tenta de novo.');
+      }
+    }),
   });
+}
 
-  async function refresh() {
-    loadingState(elLista);
-    try {
-      const [pedidos, extrato, lotes, recebidos, alertas, status] = await Promise.all([
-        pedidosFinanceiro(), extratoMP(), listView('v_lote_a_pagar'),
-        recebimentosDoMes(mesInput.value || hojeISO().slice(0, 7)),
-        listView('v_conciliacao_alertas'), listView('v_mp_status'),
-      ]);
-      cache = { pedidos, extrato, lotes, recebidos };
-      renderStatus(status);
-
-      const fila = extrato.filter((m) => !m.ignorado && Number(m.a_conciliar) > 0);
-      document.getElementById('conc-kpi-receber').textContent =
-        fmtMoney(pedidos.reduce((s, p) => s + Number(p.saldo), 0));
-      document.getElementById('conc-kpi-conciliar').textContent =
-        `${fmtMoney(fila.reduce((s, m) => s + Number(m.a_conciliar), 0))}`;
-      document.getElementById('conc-kpi-pagar').textContent =
-        fmtMoney(lotes.reduce((s, l) => s + Number(l.a_pagar), 0));
-      document.getElementById('conc-kpi-conciliar-qtd').textContent = `${fila.length} pagamento(s)`;
-
-      renderInto(elAlertas, alertas.map((a) => el('div', { class: 'conc-alerta', role: 'alert' }, `⚠ ${textoAlerta(a)}`)));
-      renderAba();
-    } catch {
-      renderInto(elAlertas, []);
-      errorState(elLista, refresh);
-    }
-  }
-
-  return refresh;
+export function linhaIgnorado(m, aoMudar) {
+  return linha({
+    titulo: fmtCurto(m.valor),
+    sub: `${m.metodo === 'pix' ? 'Pix' : 'Cartão'} de ${fmtData(m.data_local)}${m.descricao ? ` · ${m.descricao}` : ''}`,
+    acao: botaoAsync({ class: 'pilula' }, 'Voltar à lista', async () => {
+      try {
+        const { error } = await db.from('mp_pagamentos').update({ ignorado: false }).eq('mp_id', m.mp_id);
+        if (error) throw error;
+        toast('Voltou para a conferência.');
+        aoMudar?.();
+      } catch {
+        toast('Não consegui salvar. Tenta de novo.');
+      }
+    }),
+  });
 }
