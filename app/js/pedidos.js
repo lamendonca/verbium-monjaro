@@ -5,7 +5,7 @@
 
 import { db, insert, update, softDelete } from './db.js';
 import { carregarBase, carregarLotes, carregarExtrato, filaDoExtrato, lotesComEstoque } from './dados.js';
-import { situacaoCliente, abrirCliente } from './clientes.js';
+import { situacaoCliente, abrirCliente, clienteCasaBusca } from './clientes.js';
 import {
   el, renderInto, loadingState, errorState, fmtCurto, fmtData, fmtDiaSemana, hojeISO,
   toast, confirmar, parseDecimal, fmtEntrada, topo, secao, linha, parar, icone, abrirFolha,
@@ -258,14 +258,14 @@ export async function abrirVenda({ clienteId = null, pedido = null } = {}) {
     const situacoes = base.clientes.filter((c) => !c.generico).map((c) => ({ c, s: situacaoCliente(c, base) }));
     const recentes = (x) => base.ultimoPedido.get(x.c.id)?.data || '';
     let lista = termo
-      ? situacoes.filter((x) => x.c.nome.toLowerCase().includes(termo))
+      ? situacoes.filter((x) => clienteCasaBusca(x.c, termo))
       : [...situacoes.filter((x) => x.s.k === 'chamar'), ...situacoes.filter((x) => x.s.k !== 'chamar' && x.s.k !== 'perdido').sort((a, b) => recentes(b).localeCompare(recentes(a)))];
     lista = lista.slice(0, 8);
     const generico = base.clientes.find((c) => c.generico);
     const mostrarGenerico = generico && (!termo || 'não identificado nao identificado'.includes(termo));
     return el('div', { class: 'campo' }, el('span', {}, 'Cliente'),
       el('div', { class: 'busca-wrap' }, icone('busca', 18), el('input', {
-        class: 'busca', id: 'nv-busca', type: 'search', placeholder: 'Digite o nome', autocomplete: 'off', value: f.busca,
+        class: 'busca', id: 'nv-busca', type: 'search', placeholder: 'Nome, telefone, anotação…', autocomplete: 'off', value: f.busca,
         oninput: (e) => { f.busca = e.target.value; const pos = e.target.selectionStart; desenhar(); const i = document.getElementById('nv-busca'); i.focus(); i.setSelectionRange(pos, pos); },
       })),
       el('div', { class: 'grupo' },

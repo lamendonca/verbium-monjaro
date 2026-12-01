@@ -46,7 +46,8 @@ Organização **por tarefa** (`docs/specs/redesign-tarefas/`, protótipo aprovad
 
 ## Clientes
 
-- Busca + filtros com contagem: **Chamar · Em dia · Novos · Perdidos · Todos**. A situação vem de `business-rules.md` §6.
+- Busca em **qualquer campo do cadastro** (nome, WhatsApp só pelos dígitos, dose, origem, forma de pagamento, anotação, valor em negociação, quem indicou), sem acento e sem diferenciar maiúsculas; várias palavras precisam aparecer todas. A mesma busca vale na escolha de cliente da nova venda (`clienteCasaBusca` em `clientes.js`).
+- Filtros com contagem: **Chamar · Em dia · Novos · Perdidos · Todos**. A situação vem de `business-rules.md` §6.
 - Linha: ponto de cor + nome + situação + última compra. Em "Chamar" leva o botão de WhatsApp; nos demais, a seta.
 - **Ficha** (folha):
   - situação e ritmo;

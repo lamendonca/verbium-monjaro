@@ -51,6 +51,25 @@ export function normalizarContato(valor) {
   return s.startsWith('+') ? `+${digitos}` : digitos;
 }
 
+const semAcento = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+// Busca em qualquer campo do cadastro, sem acento e sem diferenciar
+// maiúsculas. Termo só de dígitos (com espaço, traço, parênteses ou +)
+// compara com os dígitos do WhatsApp: "62 98198-3100" acha "5562981983100".
+// Com várias palavras, todas precisam aparecer ("ana maysa").
+export function clienteCasaBusca(c, termo) {
+  const t = semAcento(termo).trim();
+  if (!t) return true;
+  const digitos = t.replace(/\D/g, '');
+  if (/^[\d\s().+-]+$/.test(t) && digitos.length >= 3
+    && (c.contato || '').replace(/\D/g, '').includes(digitos)) return true;
+  const texto = semAcento([
+    c.nome, c.contato, c.dose, c.origem, c.forma_pagamento === 'cartao' ? 'cartão' : c.forma_pagamento,
+    c.anotacao, c.indicador?.nome, c.valor_negociacao,
+  ].filter((v) => v != null && v !== 'null').join(' '));
+  return t.split(/\s+/).every((p) => texto.includes(p));
+}
+
 export function whatsappLink(nome, contato) {
   let numero = (contato || '').replace(/\D/g, '');
   if (numero.length < 10) return null; // contato inválido — desabilitar botão
@@ -380,7 +399,7 @@ export function initClientes(container) {
   const lista = el('div', { class: 'grupo' });
   const chips = el('div', { class: 'chips', role: 'group', 'aria-label': 'Filtro' });
   const busca = el('input', {
-    class: 'busca', type: 'search', placeholder: 'Buscar cliente', autocomplete: 'off', 'aria-label': 'Buscar cliente',
+    class: 'busca', type: 'search', placeholder: 'Nome, telefone, anotação…', autocomplete: 'off', 'aria-label': 'Buscar cliente por qualquer campo',
     oninput: (e) => { estado.busca = e.target.value; desenharLista(); },
   });
   renderInto(container, [
@@ -408,11 +427,11 @@ export function initClientes(container) {
       class: 'chip', type: 'button', 'aria-pressed': String(!termo && estado.filtro === k),
       onclick: () => { estado.filtro = k; estado.busca = ''; busca.value = ''; desenharLista(); },
     }, rotulo, el('b', {}, grupos[k].length))));
-    const itens = termo ? grupos.todos.filter((x) => x.c.nome.toLowerCase().includes(termo)) : grupos[estado.filtro];
+    const itens = termo ? grupos.todos.filter((x) => clienteCasaBusca(x.c, termo)) : grupos[estado.filtro];
     const comWa = !termo && estado.filtro === 'chamar';
     renderInto(lista, itens.length
       ? itens.map((x) => linhaCliente(x, base, { comWhatsApp: comWa }))
-      : el('div', { class: 'vazio-linha' }, termo ? 'Nenhum cliente com esse nome.' : 'Ninguém aqui.'));
+      : el('div', { class: 'vazio-linha' }, termo ? 'Nenhum cliente com esse nome, telefone ou anotação.' : 'Ninguém aqui.'));
   }
 
   async function refresh(novoEstado = {}) {
