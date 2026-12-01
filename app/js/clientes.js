@@ -404,6 +404,10 @@ export function initClientes(container) {
   });
   renderInto(container, [
     topo('Clientes', null,
+      el('button', {
+        class: 'icone-btn', type: 'button', 'aria-label': 'Mensagem em massa',
+        onclick: async () => { const { abrirCampanhas } = await import('./campanhas.js'); abrirCampanhas(); },
+      }, icone('megafone', 24)),
       el('button', { class: 'icone-btn', type: 'button', 'aria-label': 'Novo cliente', onclick: () => abrirModalCliente(null) }, icone('mais', 24))),
     el('div', { class: 'pad pilha', style: 'gap:12px' },
       el('div', { class: 'busca-wrap' }, icone('busca', 18), busca),

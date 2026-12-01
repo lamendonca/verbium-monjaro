@@ -142,6 +142,17 @@ Regras em `business-rules.md` §10.
 
 - Trigger `aplicar_ajuste_estoque` (AFTER INSERT/UPDATE em `ajustes_estoque`): move `compras.qtd_disp` junto com o insert e devolve no soft delete; lote e quantidade do ajuste são imutáveis (`ajuste_imutavel`). O CHECK `0 <= qtd_disp <= qtd` do lote barra ajuste que não cabe.
 
+### Campanhas (migration `028`)
+Regras em `business-rules.md` §11.
+
+| Tabela | Papel | anon |
+|---|---|---|
+| `campanhas` | `nome`, `base`, `status` (rascunho/enviando/pausada/concluida/cancelada), `aprovada_em`, `concluida_em` | SELECT; INSERT (nome, base); UPDATE (nome, base, is_active) só em rascunho |
+| `campanha_mensagens` | uma por cliente (`UNIQUE campanha_id, cliente_id`): `mensagem` (≤ 1500), `numero` (da aprovação), `status`, `request_id`, `enviado_em`, `erro` | SELECT; INSERT (campanha_id, cliente_id, mensagem); UPDATE (mensagem, is_active) só em rascunho |
+
+- Funções: `aprovar_campanha(id, total)` e `mudar_status_campanha(id, acao)` são SECURITY DEFINER, executáveis pelo anon. `enviar_campanhas()` é SECURITY DEFINER, só pelo pg_cron (`monjaro_campanhas`, a cada minuto). `iniciar_reescrita_campanha` passou a ser executável pelo anon.
+- Trigger `proteger_campanha`: o app (anon/authenticated) só escreve enquanto a campanha é rascunho.
+
 ### IA no follow-up (migrations `019`/`022`)
 Sem coluna nova em `followups` — a reescrita por IA é **sob demanda** (botão no modal, não automação em background; ver `business-rules.md` §6). `monjaro.config` ganhou as chaves `ai_chat_url`, `ai_chat_token`, `ai_model` (mesmo padrão RLS-deny das credenciais Evolution). Duas funções com `EXECUTE` liberado pro `anon` (únicas nesse caso — as demais de IA/envio são internas):
 - `monjaro.iniciar_reescrita_ia(rascunho, nome_cliente) RETURNS BIGINT` — dispara o `pg_net` e devolve o `request_id` na hora.

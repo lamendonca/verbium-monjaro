@@ -9,7 +9,7 @@ Aplicação pessoal de gestão de vendas de Mounjaro. Controla clientes, pedidos
 - **Quem usa**: o próprio operador, pelo **celular**, sempre. Mobile first não é preferência — é requisito.
 - **Domínio**: revende Mounjaro para amigos. Vende ~50 unidades por ciclo; precisa comprar ≥ 20 por lote para a compra ser viável.
 - **O que controla**: clientes (nome, contato, frequência de recompra em dias), pedidos, compras ao fornecedor (lotes), estoque por lote e financeiro (lucro por lote e por cliente).
-- **O que NÃO faz**: não é multi-usuário, não cadastra dose por apresentação (produto único — 1 unidade de 4ml). Mensagens automáticas existem **só** no Follow-up agendado (via Evolution API + pg_cron — `business-rules.md` §6); alertas de recompra continuam manuais (abrem o WhatsApp).
+- **O que NÃO faz**: não é multi-usuário, não cadastra dose por apresentação (produto único — 1 unidade de 4ml). Mensagens automáticas existem **só** no Follow-up agendado e na campanha (mensagem em massa) aprovada na tela, ambos enviados pelo banco (Evolution API + pg_cron — `business-rules.md` §6 e §11); alertas de recompra continuam manuais (abrem o WhatsApp).
 
 ## Stack
 
@@ -68,6 +68,7 @@ monjaro/
         ├── financeiro.js       # Dinheiro: lucro do mês e detalhes
         ├── conciliacao.js      # conferência do Mercado Pago
         ├── followups.js        # mensagem agendada + IA
+        ├── campanhas.js        # mensagem em massa
         └── chart.js            # barras de lucro (SVG)
 ```
 
@@ -174,6 +175,9 @@ Perguntar **uma vez** com as opções mapeadas — não implementar suposição.
 - [x] Conciliação financeira (Financeiro → Conciliação): baixa parcial de pedido, fila "A conciliar" com o extrato do Mercado Pago (job `monjaro_mp_sync`, 15 min), contas a pagar dos lotes e alertas de divergência; receita líquida de taxa numa única view — migration `025`, `app/js/conciliacao.js`; spec em `docs/specs/conciliacao-financeira/`
 
 - [x] Interface por tarefa (Hoje · Clientes · Vendas · Estoque · Dinheiro): listas compactas, folhas de detalhe/cadastro, nova venda em uma tela, conferência do Mercado Pago um pagamento por vez (vários pedidos por Pix), quem entregou, cliente "Não identificado", lote a caminho e inventário — migration `027`; HTML/CSS pelo Codex; spec em `docs/specs/redesign-tarefas/`
+
+- [x] Lote em botões na venda e favicon — spec em `docs/specs/lotes-favicon/`
+- [x] Mensagem em massa pela tela (Clientes → megafone): público por filtros/um a um, variação por IA, revisão, aprovação digitando a quantidade e envio em fila pelo banco (9h–20h, até 80/dia) — migration `028`, `app/js/campanhas.js`; spec em `docs/specs/campanhas-tela/`
 
 > Estrutura: além dos módulos spec'ados existem `app/js/main.js` (bootstrap e
 > abas), `app/js/ui.js` (folha, toast, linhas, ícones), `app/js/dados.js`

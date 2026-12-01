@@ -92,6 +92,20 @@ Organização **por tarefa** (`docs/specs/redesign-tarefas/`, protótipo aprovad
 - **Detalhes do mês** (recolhíveis): lucro por cliente, indicações, baixas do mês (com Desfazer), avulsos (+ Lançar) e "não é venda".
 - **Desde o início**: investido, recebido, a receber, lucro, ticket médio e lucro por lote.
 
+## Mensagem em massa (folha cheia)
+
+- **Entrada:** megafone na tela Clientes, "Mensagem em massa" nos Ajustes, e grupo no Hoje enquanto houver campanha em rascunho, enviando ou pausada.
+- **Lista:** campanhas com status e "N de M enviadas", e o botão "Nova campanha".
+- **Nova campanha:**
+  - nome e mensagem base;
+  - "Para quem": filtros por situação e origem;
+  - busca para marcar clientes;
+  - lista marcável (cliente sem WhatsApp válido fica desabilitado);
+  - botão "Gerar N mensagens".
+- **Campanha em rascunho:** progresso da IA e cada mensagem com Editar, Outra versão e Tirar. Rodapé com Excluir e "Revisei, enviar N", que leva à confirmação, onde o operador digita a quantidade.
+- **Campanha aprovada:** Enviadas, Na fila e Problemas, o status de cada mensagem, Pausar/Retomar e Cancelar envio.
+- Regras em `business-rules.md` §11; módulo `campanhas.js`.
+
 ## Conferir Mercado Pago (folha cheia)
 
 - Um pagamento por vez ("3 de 15", com barra de progresso).
@@ -121,5 +135,6 @@ Organização **por tarefa** (`docs/specs/redesign-tarefas/`, protótipo aprovad
 | Dinheiro | `financeiro.js` (+ `chart.js`) |
 | Conferir Mercado Pago, baixas | `conciliacao.js` |
 | Mensagem agendada, IA | `followups.js` |
+| Mensagem em massa | `campanhas.js` |
 
 Todos os módulos acessam o banco **só** via `app/js/db.js`.

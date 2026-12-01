@@ -98,6 +98,7 @@ const SVG = {
   calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   alerta: '<path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17.5v.5"/>',
   contar: '<path d="M9 5h10M9 12h10M9 19h10"/><path d="m3 5 1 1 2-2M3 12l1 1 2-2M3 19l1 1 2-2"/>',
+  megafone: '<path d="M3 11v2a1 1 0 0 0 1 1h3l6 4V6L7 10H4a1 1 0 0 0-1 1Z"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19.5 5.5a9 9 0 0 1 0 13"/>',
 };
 const WA = '<path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm5.4 14.2c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.9s.7-2.1 1-2.4c.3-.3.6-.3.8-.3h.6c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .5l-.4.6-.4.4c-.1.1-.3.3-.1.6.1.3.7 1.1 1.5 1.8 1 .9 1.8 1.2 2.1 1.3.3.1.4.1.6-.1l.8-1c.2-.3.4-.2.6-.1l2 1c.3.1.5.2.5.3.1.1.1.7-.1 1.4Z"/>';
 
@@ -183,10 +184,13 @@ export const st = (cls, texto) => el('span', { class: `st ${cls}` }, texto);
 let folhaAberta = false;
 let aoFecharFolha = null;
 
-export function abrirFolha({ titulo, extra, voltar, progresso, corpo, rodape, cheia = false, aoFechar, manterRolagem = false }) {
+// `dono` identifica quem desenhou a folha: processo assíncrono (ex.: geração
+// por IA) só redesenha se a folha ainda for dele (folhaDe()).
+export function abrirFolha({ titulo, extra, voltar, progresso, corpo, rodape, cheia = false, aoFechar, manterRolagem = false, dono = '' }) {
   const folha = document.getElementById('folha');
   const scrim = document.getElementById('folha-scrim');
   const rolagem = manterRolagem ? folha.querySelector('.folha-corpo')?.scrollTop || 0 : 0;
+  folha.dataset.dono = dono;
   folha.className = `folha${cheia ? ' cheia' : ''}${folhaAberta ? ' on' : ''}`;
   folha.setAttribute('aria-label', titulo);
   const corpoEl = el('div', { class: 'folha-corpo pad' }, corpo);
@@ -226,6 +230,7 @@ export function fecharFolha() {
   cb?.();
 }
 export const folhaEstaAberta = () => folhaAberta;
+export const folhaDe = (dono) => folhaAberta && document.getElementById('folha').dataset.dono === dono;
 
 document.addEventListener('click', (e) => {
   if (e.target.id === 'folha-scrim') fecharFolha();
