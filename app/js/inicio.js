@@ -15,7 +15,7 @@ import { estoqueLivre } from './compras.js';
 import { consolidado } from './financeiro.js';
 import { db, update, insert } from './db.js';
 import {
-  el, renderInto, loadingState, errorState, fmtMoney, fmtData,
+  el, renderInto, loadingState, emptyState, errorState, fmtMoney, fmtData,
   parseDateLocal, hojeLocal, diffDias, hojeISO, toast, openModal, closeModal,
   submitOnce, confirmar,
 } from './ui.js';
@@ -532,6 +532,28 @@ let retomadasAtual = new Map(); // ×N de voltas ao follow-up no ciclo
 
 export function initInicio() {
   const funilEl = document.getElementById('funil');
+  const indicadorEl = document.getElementById('funil-indicador');
+  const fasesIndicador = [
+    ['nao_iniciada', 'Não iniciada'], ['followup', 'Follow-up'],
+    ['pendente', 'Pendente'], ['pago', 'Pago'], ['entregar', 'Entregar'],
+    ['entregue', 'Concluído'], ['perdido', 'Perdido'],
+  ];
+
+  function atualizarIndicador() {
+    const colunas = [...funilEl.querySelectorAll('.kanban-col')];
+    if (!colunas.length) return;
+    const centro = funilEl.scrollLeft + funilEl.clientWidth / 2;
+    const atual = colunas.reduce((melhor, col) =>
+      Math.abs(col.offsetLeft + col.offsetWidth / 2 - centro) <
+      Math.abs(melhor.offsetLeft + melhor.offsetWidth / 2 - centro) ? col : melhor);
+    indicadorEl.querySelectorAll('button').forEach((botao) => {
+      const ativo = botao.dataset.fase === atual.dataset.fase;
+      botao.classList.toggle('active', ativo);
+      if (ativo) botao.setAttribute('aria-current', 'step');
+      else botao.removeAttribute('aria-current');
+    });
+  }
+  funilEl.addEventListener('scroll', atualizarIndicador, { passive: true });
 
   document.getElementById('btn-ia-followup').addEventListener('click', reescreverComIA);
 
@@ -581,6 +603,13 @@ export function initInicio() {
       ultimoPedidoAtual = ultimoPedidoMap;
       recompraAtual = recompraMap;
       retomadasAtual = contarRetomadas(historicoFups, ultimoPedidoMap);
+      if (!clientes.length) {
+        renderInto(indicadorEl, []);
+        emptyState(funilEl, '👤', 'Nenhum cliente ainda. Cadastre o primeiro para começar o funil.', {
+          label: 'Novo cliente', onClick: () => document.getElementById('btn-novo-cliente').click(),
+        });
+        return;
+      }
       renderInto(funilEl, [
         colunaFunil('Não iniciada', 'nao_iniciada', fases.nao_iniciada, refresh),
         colunaFunil('Follow-up', 'followup', fases.followup, refresh),
@@ -590,9 +619,21 @@ export function initInicio() {
         colunaFunil('Concluído', 'entregue', fases.entregue, refresh),
         colunaFunil('Perdido', 'perdido', fases.perdido, refresh),
       ]);
+      renderInto(indicadorEl, fasesIndicador.map(([fase, rotulo]) => el('button', {
+        type: 'button',
+        'data-fase': fase,
+        'aria-label': `${rotulo}, ${fases[fase].length} cliente(s)`,
+        onclick: () => {
+          const col = funilEl.querySelector(`[data-fase="${fase}"]`);
+          funilEl.scrollTo({ left: col.offsetLeft - funilEl.offsetLeft - 16,
+            behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        },
+      }, rotulo, ' ', el('span', { class: 'indicator-count' }, fases[fase].length))));
+      atualizarIndicador();
 
     } catch {
-      errorState(funilEl);
+      renderInto(indicadorEl, []);
+      errorState(funilEl, refresh);
     }
   }
 
