@@ -77,9 +77,9 @@ body {
 
 ## Componentes (contrato visual)
 
-### Header
-- `position: sticky; top: 0`, gradiente `linear-gradient(135deg, var(--primary), var(--card2))`.
-- Título (ex.: "Gestão Mounjaro") + subtítulo curto em `rgba(255,255,255,.7)`.
+### Título da tela (substitui o header roxo, desde a reorganização por tarefa)
+- `.topo`: sticky no topo (com safe area), fundo da página, título grande (28px, 750) + subtítulo cinza + ação à direita (+, ajustes).
+- Listas são **linhas compactas** (`.linha`) dentro de grupos (`.grupo`), com ponto de cor + texto de status. Contrato completo de classes em `docs/specs/redesign-tarefas/briefing-codex.md`.
 
 ### Bottom navigation (5 abas)
 - `position: fixed; bottom: 0`, fundo `var(--card)`, borda-topo `var(--border)`.

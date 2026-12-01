@@ -1,102 +1,124 @@
 # Interface — telas e fluxos (Mounjaro)
 
-Especificação das telas para implementação. Mobile-first, 1 `app/index.html`, navegação por troca de `.page.active` (sem router). Tokens e componentes em `brand.md`. Regras de cálculo em `business-rules.md`.
+Organização **por tarefa** (`docs/specs/redesign-tarefas/`, protótipo aprovado em `prototipo.html`). Mobile-first, um `app/index.html`, sem router. Tokens e componentes em `brand.md`; regras em `business-rules.md`. O HTML/CSS segue o contrato de classes de `docs/specs/redesign-tarefas/briefing-codex.md`; o JS monta o conteúdo das telas e das folhas.
 
 ## Shell
 
 ```
 ┌───────────────────────────┐
-│ HEADER (sticky)           │  título "Gestão Mounjaro" + subtítulo
+│ TÍTULO DA TELA (sticky)   │  título grande + subtítulo + ação (+, ajustes)
 ├───────────────────────────┤
-│                           │
-│  PÁGINA ATIVA (scroll)    │  só uma .page visível por vez
-│                           │
+│  TELA ATIVA (scroll)      │  grupos de linhas compactas
+│                [+ Venda]  │  botão flutuante em Hoje, Clientes e Vendas
 ├───────────────────────────┤
-│ BOTTOM NAV (fixo)         │  Início · Clientes · Pedidos · Lotes · Financeiro
+│ ABAS (sticky)             │  Hoje · Clientes · Vendas · Estoque · Dinheiro
 └───────────────────────────┘
 ```
 
-- Antes do shell: **tela de login** (token). Sem token válido em `localStorage`, mostra só o login. Ver `auth.js`.
-- `padding-bottom` no body reserva espaço para a bottom-nav.
-- Botão flutuante "+" (ou no topo da página) abre o modal de cadastro do domínio ativo.
+- Antes do shell: **login** por token (`auth.js`). Sem token válido em `localStorage`, só o login aparece.
+- `main.js` faz o bootstrap: login, troca de aba (`.tela.ativa`), FAB e recarga da aba ativa no evento `monjaro:mudou` (disparado por `mudou()` do `ui.js` após qualquer gravação).
+- **Folha** (`#folha`): detalhe e cadastro sobem de baixo (`abrirFolha()` em `ui.js`); a versão cheia (`.cheia`) é usada na escolha de cliente da venda e na conferência do Mercado Pago. Os formulários de cadastro mais longos continuam como modais (`#modal-cliente`, `#modal-lote`, `#modal-followup`, `#modal-lancamento`, `#modal-pagamento-lote`) e abrem por cima da folha.
+- Toda ação que grava mostra um toast; as reversíveis trazem **"Desfazer"**.
 
-## Navegação (bottom-nav, 5 abas)
+## Abas
 
-| Aba | id da página | Conteúdo |
+| Aba | Seção | Para quê |
 |---|---|---|
-| 🏠 Início | `page-inicio` | KPIs + funil de vendas (kanban) |
-| 👤 Clientes | `page-clientes` | Lista + busca + CRUD + status de recompra + WhatsApp |
-| 🧾 Pedidos | `page-pedidos` | Lista filtrável + CRUD + vínculo a lote + status |
-| 📦 Lotes | `page-lotes` | Lista de compras/lotes + CRUD + estoque disponível |
-| 💰 Financeiro | `page-financeiro` | Lucro por lote e por cliente + consolidado |
+| Hoje | `#tela-hoje` | o que fazer agora |
+| Clientes | `#tela-clientes` | lista com filtros + ficha |
+| Vendas | `#tela-vendas` | pendências e histórico |
+| Estoque | `#tela-estoque` | livre, lotes, contagem |
+| Dinheiro | `#tela-dinheiro` | lucro do mês e detalhes |
 
-Trocar de aba: `document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'))` + ativar a alvo; idem nos `.nav-item`.
+## Hoje
 
-## Tela: Início (dashboard)
+- Lucro do mês (toque → Dinheiro), com variação sobre o mês anterior.
+- Grupos que só aparecem quando têm algo:
+  - **Chamar no WhatsApp** (até 4, "Ver todos" → Clientes/Chamar);
+  - **Mensagens agendadas** (follow-ups pendentes);
+  - **Entregar** ("Entreguei" → quem entregou);
+  - **Receber** ("Recebi");
+  - **Conferir Mercado Pago**;
+  - aviso de **divergências**;
+  - aviso de **estoque baixo** (≤ 5 livres);
+  - aviso **"Contar o estoque"** (nunca contado ou há mais de 30 dias).
+- Engrenagem → Ajustes: tema, importar contatos, contar estoque, sair.
 
-Objetivo: o operador abre o app e vê o **funil de atendimento** e o **resumo do negócio**.
+## Clientes
 
-- **Summary grid (2 col)** com KPIs:
-  - Clientes ativos
-  - Estoque livre (Σ `compras.qtd_disp` dos lotes ativos)
-  - A receber (Σ `valor` de pedidos `pendente`/`parcial`)
-  - Lucro consolidado (Σ lucro por lote) — ver `business-rules.md`
-- **Funil de vendas (kanban)**: colunas com rolagem horizontal — Não iniciada · Follow-up · Pendente pagamento · Pago · Entregar medicação · Concluído · Perdido. Fases derivadas do último pedido + recompra (`business-rules.md` §6); cards de retomada trazem botão WhatsApp; badge "a cada N dias" quando há frequência.
-- **Coluna Follow-up**: subcabeçalhos por data (Hoje / Amanhã / Atrasado · dd/mm / dd/mm) + badge ×N de retomadas do ciclo.
-- A antiga lista "Acionar nos próximos 10 dias" foi removida — a retomada vive no funil.
+- Busca + filtros com contagem: **Chamar · Em dia · Novos · Perdidos · Todos**. A situação vem de `business-rules.md` §6.
+- Linha: ponto de cor + nome + situação + última compra. Em "Chamar" leva o botão de WhatsApp; nos demais, a seta.
+- **Ficha** (folha):
+  - situação e ritmo;
+  - ações WhatsApp · Venda · Agendar;
+  - mensagem agendada (com Cancelar);
+  - números (compras, total, última);
+  - histórico de vendas;
+  - "Sobre" (contato, origem, indicação, dose, anotação);
+  - negociação e "Não quer agora"/"Retomar".
+- "Editar" abre `#modal-cliente`. "+" cadastra.
 
-## Tela: Clientes
+## Vendas
 
-- Lista de `clientes` ativos (busca por nome opcional).
-- Cada `.list-item`: nome + sub ("a cada N dias" + último pedido) + badge de status de recompra + ações (editar, WhatsApp).
-- Botão "+": modal de cadastro.
-- **Modal cliente** (campos): `nome*`, `contato*` (WhatsApp), `frequencia*` (dias), `dose` (opcional).
-- Editar reusa o modal. "Excluir" = soft delete (`is_active=false`) com confirmação.
+- Segmentado **Pendências | Todas**.
+  - Pendências: Entregar, Receber e atalho para a conferência.
+  - Todas: agrupado por mês.
+- **Nova venda** (folha, pelo "+ Venda" ou pela ficha do cliente):
+  1. cliente (busca; quem está para recomprar vem primeiro; "Não identificado" no fim);
+  2. quantidade e valor, que vem do preço da última compra e acompanha a quantidade;
+  3. pagamento: Pagou (Pix/Cartão/Dinheiro), Vai pagar, Parte ou Brinde;
+  4. entrega: já entregue (Lucas/Maysa) ou vai entregar;
+  5. lote automático, trocável;
+  6. "Mais opções": data e dose.
+- Pagou em dinheiro registra a baixa manual na hora.
+- **Detalhe da venda** (folha): valor, status, "Entreguei"/"Recebi", lote, quem entregou, recebido, taxas, comprovante. "Editar" reabre a venda; remover fica em "Mais opções".
 
-## Tela: Pedidos
+## Estoque
 
-- Lista de `pedidos` ativos, mais recentes primeiro. Filtro por status (tabs: Todos / Pendentes / A entregar).
-- Cada item: nome do cliente + data + valor + badges (pagamento, entrega) + lote vinculado (se houver).
-- Botão "+": modal de pedido.
-- **Modal pedido** (campos): `cliente*` (select de clientes ativos), `data*`, `qtd` (default 1), `valor*`, `compra_id` (select de lotes com `qtd_disp > 0`, opcional), `pagamento` (pendente/parcial/pago/bonificado — bonificado trava o valor em R$ 0), `entrega` (aguardando/separado/entregue), `dose` (opcional).
-- Ao salvar com `compra_id`: **decrementa `compras.qtd_disp`** em `qtd` (ver `business-rules.md` → Estoque). Ao trocar/remover o lote, ajustar de volta.
-- "Excluir" = soft delete + devolver estoque se estava vinculado.
+- Ampolas livres (só lotes que já chegaram) + quantas saíram + a caminho.
+- Contar estoque (`business-rules.md` §10) com a última contagem.
+- Aviso de fornecedor a pagar ("Pagar" → `#modal-pagamento-lote`).
+- Lotes: livres, consumo e situação de pagamento. Lote a caminho tem o botão "Chegou".
+- **Ficha do lote**: números, Chegou/Pagar, dados, vendas que saíram dele (com quem entregou) e ajustes de inventário (desfazíveis).
+- Histórico de contagens.
 
-## Tela: Lotes (compras)
+## Dinheiro
 
-- Lista de `compras` ativas, mais recentes primeiro.
-- Cada item: referência + data + `qtd_disp/qtd` disponível + custo total + badge de pagamento + barra de progresso de consumo do lote.
-- Aviso visual se `qtd < 20` (lote abaixo do mínimo viável).
-- Botão "+": modal de lote.
-- **Modal lote** (campos): `data*`, `qtd*`, `custo_total` (opcional — vazio grava 0: estoque em mãos, fora do lucro), `pagamento` (pendente/parcial/pago/sem pagamento), `chegada` (opcional), `referencia` (opcional). `custo_unit` = `custo_total/qtd` (calculado, exibido). `qtd_disp` inicia = `qtd`.
-- "Excluir" = soft delete (não apaga pedidos vinculados).
+- Mês (‹ ›).
+- Lucro do mês com variação, Entrou/Custo/Margem e barras de 6 meses (tocar seleciona o mês).
+- Divergências (`v_conciliacao_alertas`).
+- **Pendências**: conferir Mercado Pago, clientes devendo e pagar fornecedor.
+- **Detalhes do mês** (recolhíveis): lucro por cliente, indicações, baixas do mês (com Desfazer), avulsos (+ Lançar) e "não é venda".
+- **Desde o início**: investido, recebido, a receber, lucro, ticket médio e lucro por lote.
 
-## Tela: Financeiro
+## Conferir Mercado Pago (folha cheia)
 
-- **Por lote** (`v_lucro_por_lote`): card por lote com receita (só pedidos pagos), custo, lucro e nº de unidades vendidas/restantes. Lotes sem custo (expedição) ficam fora.
-- **Por cliente**: receita recebida − custo estimado (via lote vinculado) — ver `business-rules.md` → Lucro por cliente.
-- **Consolidado**: total investido (Σ custo_total), total recebido (Σ valor pago), a receber, lucro líquido.
-- **Indicações do mês**: `<input type="month">` + card por indicador com vendas diretas/indiretas de indicados no mês e marca "bonificado ✓" — ver `business-rules.md` §4.
-- Cores: lucro positivo em `--success`, negativo em `--danger`.
+- Um pagamento por vez ("3 de 15", com barra de progresso).
+- Pergunta "De qual venda é?", com vendas marcáveis (várias).
+- Marcas: "valor igual" e "juntas fecham o valor".
+- Barra de soma: fecha, sobra ou passa do valor.
+- "Buscar outra venda", "Não é venda", "Pular" e "Confirmar", com Desfazer. Regras em `business-rules.md` §9.
 
 ## Padrões transversais
 
-- **CRUD**: toda criação/edição via modal slide-up; salvar recarrega a lista da página.
-- **Exclusão**: sempre soft delete, sempre com confirmação. Nunca DELETE físico.
-- **Estados**: toda lista trata loading, vazio e erro (ver tom de voz em `brand.md`).
-- **Formatação**: dinheiro em `R$ 0,00` (pt-BR); datas em `dd/mm`.
-- **WhatsApp**: botão abre `wa.me` com mensagem de recompra pré-montada (`business-rules.md`).
-- **Sem reload de página**: tudo client-side; navegação e modais manipulam o DOM.
+- Linhas compactas dentro de grupos, sem card por item. Alvos de toque ≥ 44px.
+- Exclusão: sempre soft delete com confirmação.
+- Estados: loading (skeleton), vazio e erro com "Tentar de novo".
+- Dinheiro em lista sem centavos quando redondo (`fmtCurto`); datas `dd/mm`.
 
 ## Mapa tela → módulo JS
 
-| Tela | Módulo principal | Lê/escreve |
-|---|---|---|
-| Login | `auth.js` | `APP_TOKEN` + `localStorage` |
-| Início | `inicio.js` (funil/KPIs, compõe `clientes.js` + `financeiro.js`) | views/recompra + followups |
-| Clientes | `clientes.js` | `monjaro.clientes` |
-| Pedidos | `pedidos.js` | `monjaro.pedidos` (+ baixa em `compras`) |
-| Lotes | `compras.js` | `monjaro.compras` |
-| Financeiro | `financeiro.js` | views `v_lucro_por_lote`, agregações |
+| Tela / fluxo | Módulo |
+|---|---|
+| Bootstrap, abas | `main.js` |
+| Leituras compartilhadas | `dados.js` |
+| Folha, toast, linhas, ícones | `ui.js` |
+| Hoje, Ajustes | `hoje.js` |
+| Clientes, ficha, cadastro, importação | `clientes.js` |
+| Vendas, nova venda, detalhe, entregar, recebi | `pedidos.js` |
+| Estoque, lote, inventário, fornecedor | `compras.js` |
+| Dinheiro | `financeiro.js` (+ `chart.js`) |
+| Conferir Mercado Pago, baixas | `conciliacao.js` |
+| Mensagem agendada, IA | `followups.js` |
 
 Todos os módulos acessam o banco **só** via `app/js/db.js`.

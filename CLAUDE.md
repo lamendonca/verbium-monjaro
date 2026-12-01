@@ -58,10 +58,17 @@ monjaro/
         ├── config.js           # lê env injetada pelo nginx (window.__ENV__)
         ├── db.js               # ÚNICA porta pro Supabase
         ├── auth.js             # login via APP_TOKEN
-        ├── clientes.js         # CRUD + alertas de recompra
-        ├── pedidos.js          # CRUD + vínculo a lote + baixa de estoque
-        ├── compras.js          # CRUD de lotes + estoque disponível
-        └── financeiro.js       # lucro por lote e por cliente
+        ├── main.js             # bootstrap: login, abas, recarga
+        ├── ui.js               # folha, toast, linhas, ícones
+        ├── dados.js            # leituras compartilhadas
+        ├── hoje.js             # tela Hoje (o que fazer agora)
+        ├── clientes.js         # Clientes: situação, lista, ficha, cadastro
+        ├── pedidos.js          # Vendas: nova venda, detalhe, entregar, recebi
+        ├── compras.js          # Estoque: lotes, inventário, fornecedor
+        ├── financeiro.js       # Dinheiro: lucro do mês e detalhes
+        ├── conciliacao.js      # conferência do Mercado Pago
+        ├── followups.js        # mensagem agendada + IA
+        └── chart.js            # barras de lucro (SVG)
 ```
 
 ## Schema — `monjaro.*` (resumo; fonte da verdade: `data-model.md` + `sql/001_schema.sql`)
@@ -85,16 +92,16 @@ Todas com `id UUID`, `is_active BOOLEAN`, `created_at`, `updated_at`.
 | Conciliação | baixa parcial em `recebimentos`, casamento com o extrato do Mercado Pago confirmado pelo operador, contas a pagar em `pagamentos_lote` (`business-rules.md` §9). |
 | Lucro por cliente | receita recebida − custo estimado via lote vinculado. |
 | Bonificado | `pedidos.pagamento='bonificado'`: brinde manual (valor 0, baixa estoque, sem receita/a receber). Regra de campanha é do operador. |
-| Indicações | `indicado_por` + seção mensal no Financeiro (vendas pagas de indicados, diretas/indiretas pela cadeia). |
+| Indicações | `indicado_por` + "Indicações" no Dinheiro (vendas pagas de indicados no mês, diretas/indiretas pela cadeia). |
+| Entregas e inventário | venda guarda quem entregou (Lucas/Maysa); venda sem comprador vai para "Não identificado"; contagem física com perda/sobra; lote a caminho fora do livre (`business-rules.md` §10). |
 | Soft delete | `is_active = false` — nunca DELETE físico. |
 
 ## Interface (detalhe em `ui.md` + `brand.md`)
 
 - **Mobile first**, **dark mode** padrão (paleta roxa — ver `brand.md`).
-- **Bottom navigation** com 5 abas: **Início · Clientes · Pedidos · Lotes · Financeiro**.
-- Modais slide-up para cadastro/edição.
-- Botão de WhatsApp direto no card do cliente e nos cards de retomada do funil.
-- Início (dashboard) mostra KPIs + funil de vendas; a coluna Follow-up agrupa por data e mostra ×N de retomadas do ciclo (a antiga lista "acionar nos próximos 10 dias" foi removida).
+- **Navegação por tarefa**, 5 abas: **Hoje · Clientes · Vendas · Estoque · Dinheiro**, mais o botão flutuante "+ Venda".
+- **Hoje** lista só o que fazer agora: chamar no WhatsApp, mensagens agendadas, entregar, receber, conferir o Mercado Pago, estoque e contagem. O funil arrastável saiu.
+- Detalhe e cadastro abrem em **folhas** que sobem de baixo; listas são linhas compactas.
 
 ## Diretivas para o Claude
 
@@ -166,10 +173,13 @@ Perguntar **uma vez** com as opções mapeadas — não implementar suposição.
 - [x] Refresh de UX (Início, Clientes, Lotes e modais de cliente/lote/follow-up): indicador de fases no funil, modais com cabeçalho fixo e Salvar fixo, skeleton, estados vazio/erro com ação, alvos de 44px — spec em `docs/specs/ux-refresh/`
 - [x] Conciliação financeira (Financeiro → Conciliação): baixa parcial de pedido, fila "A conciliar" com o extrato do Mercado Pago (job `monjaro_mp_sync`, 15 min), contas a pagar dos lotes e alertas de divergência; receita líquida de taxa numa única view — migration `025`, `app/js/conciliacao.js`; spec em `docs/specs/conciliacao-financeira/`
 
-> Estrutura: além dos módulos spec'ados existem `app/js/ui.js` (helpers de
-> apresentação compartilhados) e `app/js/inicio.js` (dashboard — compõe
-> clientes/compras/financeiro, conforme mapa tela→módulo do `ui.md`) e
-> `app/js/conciliacao.js` (seção Conciliação da tela Financeiro).
+- [x] Interface por tarefa (Hoje · Clientes · Vendas · Estoque · Dinheiro): listas compactas, folhas de detalhe/cadastro, nova venda em uma tela, conferência do Mercado Pago um pagamento por vez (vários pedidos por Pix), quem entregou, cliente "Não identificado", lote a caminho e inventário — migration `027`; HTML/CSS pelo Codex; spec em `docs/specs/redesign-tarefas/`
+
+> Estrutura: além dos módulos spec'ados existem `app/js/main.js` (bootstrap e
+> abas), `app/js/ui.js` (folha, toast, linhas, ícones), `app/js/dados.js`
+> (leituras compartilhadas), `app/js/hoje.js` (tela Hoje),
+> `app/js/followups.js` (mensagem agendada + IA) e `app/js/conciliacao.js`
+> (conferência do Mercado Pago). Mapa tela→módulo em `ui.md`.
 
 ## Para aprofundar
 

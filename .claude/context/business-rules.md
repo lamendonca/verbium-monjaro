@@ -55,6 +55,12 @@ Sempre:                        0 <= qtd_disp <= qtd
 | Editar `qtd` de pedido já vinculado | ajustar pela diferença |
 | Soft delete de pedido vinculado | devolver `qtd_disp += pedido.qtd` |
 
+**Lote a caminho** (`compras.a_caminho`, migration `027`): lote comprado que ainda não chegou. Fica **fora do estoque livre** e da escolha de lote na venda até o operador tocar em "Chegou" (`a_caminho = false`, `chegada = hoje`).
+
+**Escolha do lote na venda:** automática, o lote mais antigo que já chegou e tem estoque; o operador pode trocar.
+
+**Ajuste de inventário** (`ajustes_estoque`, §10): perda ou sobra lançada a partir de uma contagem. O trigger move `qtd_disp` no mesmo statement.
+
 **Regras de proteção:**
 - Não permitir vincular se `qtd_disp < pedido.qtd` (estoque insuficiente) — avisar o operador.
 - `compra_id` é opcional: um pedido pode existir sem baixa de lote (ex.: venda avulsa) e ser vinculado depois.
@@ -94,9 +100,9 @@ Cliente sem nenhum pedido, mas com lançamento avulso, ainda aparece na lista (l
 Até a `025` a receita por cliente somava também pedido não pago — o total por cliente não batia com o do lote. Agora lote, mês, cliente e consolidado usam a mesma receita.
 
 ### Lançamentos avulsos
-Despesa ou receita solta ligada a um cliente, fora do fluxo de pedido/lote (ex.: reembolso, taxa extra) — tabela `monjaro.lancamentos` (migration `015`). Cadastrada na tela Financeiro, sempre com um cliente vinculado. O sinal vem do `tipo` (`receita`/`despesa`); `valor` é sempre positivo no banco. Entra no lucro por cliente (acima) e no consolidado (abaixo) — não afeta `investido`/`recebido`/`a_receber`, que são conceitos específicos de lote/pedido.
+Despesa ou receita solta ligada a um cliente, fora do fluxo de pedido/lote (ex.: reembolso, taxa extra) — tabela `monjaro.lancamentos` (migration `015`). Cadastrada na tela Dinheiro ("Despesas e receitas avulsas"), sempre com um cliente vinculado. O sinal vem do `tipo` (`receita`/`despesa`); `valor` é sempre positivo no banco. Entra no lucro por cliente (acima) e no consolidado (abaixo) — não afeta `investido`/`recebido`/`a_receber`, que são conceitos específicos de lote/pedido.
 
-### Consolidado (tela Financeiro / KPIs do Início)
+### Consolidado (tela Dinheiro → "Desde o início")
 ```
 investido    = Σ compras.custo_total            (lotes ativos)
 recebido     = Σ receita (pago, líquido de taxa) + Σ recebido_liquido (parcial)
@@ -113,15 +119,15 @@ variacao     = (lucro_mes_atual - lucro_mes_anterior) / |lucro_mes_anterior| * 1
                -- compara os 2 últimos meses com dado em v_financeiro_mensal,
                   não necessariamente o mês corrente do calendário
 ```
-Fonte da tendência mensal: view `monjaro.v_financeiro_mensal` (receita/custo por mês, mesma regra de `v_lucro_por_lote`). Gráfico renderizado em SVG nativo (`app/js/chart.js`, sem dependência externa) — barras de receita + linha de lucro.
+Fonte da tendência mensal: view `monjaro.v_financeiro_mensal` (receita/custo por mês, mesma regra de `v_lucro_por_lote`). Gráfico em SVG nativo (`app/js/chart.js`, sem dependência externa): barras de lucro dos últimos 6 meses, com o mês selecionado em destaque. Na tela Dinheiro, o lucro do mês soma os lançamentos avulsos do mês; no Hoje, aparece o lucro do mês corrente (ou do anterior, enquanto o mês não tem venda paga).
 
 > **Taxa de conversão do funil**: não existe histórico de transição de fase (o funil é derivado do estado atual, §6) — qualquer "taxa de conversão" no dashboard é uma aproximação por estado atual (ex.: clientes com pedido pago / total), não uma conversão real por período. Uma métrica real exigiria uma tabela de eventos de fase — feature futura, não assumir dado que não existe.
 
 ### Indicações e bonificação
 
 - `clientes.indicado_por` (migration `014`, FK auto-referente) marca quem trouxe o cliente. A cadeia multinível (A→B→C) é derivada da própria FK — sem estrutura extra.
-- **Seção "Indicações do mês"** (tela Financeiro, seletor de mês): conta **qualquer venda paga de cliente indicado** no mês (recorrência inclusa), pela **data do pedido** (não existe data de pagamento). O indicador direto recebe como venda **direta**; os acima dele na cadeia, como **indireta**. Percorrer a cadeia com trava de visitados (ciclo).
-- **Pedido bonificado** (`pedidos.pagamento = 'bonificado'`): brinde ao indicador. Valor travado em **R$ 0** no form; baixa estoque normal (o custo real do brinde impacta o lote). Não entra em receita nem em "a receber". Pro funil, bonificado ≙ pago (nada a receber).
+- **"Indicações"** (tela Dinheiro, detalhes do mês selecionado): conta **qualquer venda paga de cliente indicado** no mês (recorrência inclusa), pela **data do pedido** (não existe data de pagamento). O indicador direto recebe como venda **direta**; os acima dele na cadeia, como **indireta**. Percorrer a cadeia com trava de visitados (ciclo).
+- **Pedido bonificado** (`pedidos.pagamento = 'bonificado'`): brinde ao indicador. Valor travado em **R$ 0** no form; baixa estoque normal (o custo real do brinde impacta o lote). Não entra em receita nem em "a receber". Para "Receber", bonificado ≙ pago (nada a receber).
 - **Não existe regra automática de bonificação** — qual pedido é bonificado é decisão do operador, campanha a campanha. A seção só dá visibilidade: quem gerou venda de indicado e quem já recebeu pedido bonificado no mês ("bonificado ✓").
 
 ## 5. WhatsApp (acionamento)
@@ -140,63 +146,36 @@ link   = https://wa.me/<numero>?text=<texto>
 Oi <nome>! Passando pra ver se você já vai querer repor o Mounjaro. 😊
 ```
 
-- Botão WhatsApp aparece no card do cliente e em cada alerta do Início.
+- Botão WhatsApp aparece na ficha do cliente e em cada linha de "Chamar" (Hoje e Clientes).
 - Validar que `contato` tem dígitos suficientes; se não, desabilitar o botão e sinalizar "contato inválido".
 
-## 6. Funil de vendas (kanban do Início)
+## 6. Situação do cliente (telas Hoje e Clientes)
 
-Fases **derivadas** dos dados — nenhum estado extra persistido. Por cliente ativo, na ordem:
+O antigo funil arrastável (kanban) saiu na reorganização por tarefa (`docs/specs/redesign-tarefas/`). A situação de cada cliente é **derivada** dos dados, sem estado extra, por `situacaoCliente()` em `clientes.js`. Vale a primeira condição que casar:
 
-| Condição (1ª que casar) | Fase |
-|---|---|
-| **Perdido** (`perdido_em` setado, sem pedido posterior) | **Perdido** (visível por 14 dias; depois sai do funil) |
-| **Follow-up pendente** (`followups` com `enviado_em IS NULL`) | **Follow-up** (mensagem automática agendada) |
-| Sem nenhum pedido | **Não iniciada** ("novo — em negociação") |
-| Último pedido não quitado (`pagamento IN (pendente, parcial)`) | **Pendente pagamento** |
-| Último pedido quitado (`pago` ou `bonificado`) e `entrega = aguardando` | **Pago** |
-| Último pedido quitado e `entrega = separado` | **Entregar medicação** (fila de entrega) |
-| `negociacao_em` ≥ data do último pedido (retomada manual) | **Não iniciada** ("em negociação") |
-| Ciclo concluído e recompra `atrasado`/`alerta` | **Não iniciada** (retomada automática, com botão WhatsApp) |
-| Ciclo concluído, sem alerta | **Concluído** (descansa até o próximo ciclo) |
+| Condição | Situação | Onde aparece |
+|---|---|---|
+| `perdido_em` setado, sem pedido posterior | **perdido** ("não quis em dd/mm") | filtro Perdidos |
+| Follow-up pendente (`followups.enviado_em IS NULL`) | em dia ("mensagem em dd/mm") | Hoje → Mensagens agendadas |
+| Último pedido não quitado ou não entregue | em dia ("venda em andamento") | Hoje → Entregar/Receber |
+| `negociacao_em` ≥ data do último pedido (ou sem pedido) | **chamar** ("negociando R$ X") | Hoje → Chamar |
+| Recompra `atrasado` | **chamar** ("atrasado N d") | Hoje → Chamar |
+| Recompra `alerta` (≤ 10 dias) | **chamar** ("recompra em N d") | Hoje → Chamar |
+| Sem pedido / sem ritmo ainda | **novo** | filtro Novos |
+| Recompra `ok` | em dia ("recompra em N d") | filtro Em dia |
 
-> `negociacao_em` é **limpo** ao criar pedido novo (junto com `perdido_em`) e ao mover um card pra fase de pedido — sem isso, retomada e venda no MESMO dia (`negociacao_em >= data`) devolveriam o card concluído pra "Não iniciada".
+- "Chamar" ordena por urgência: atrasados (mais atrasado primeiro) → negociando → alertas. O número aparece no ícone da aba Clientes.
+- O cliente **"Não identificado"** (`clientes.generico`, §10) nunca entra nessas listas.
 
-**Follow-up** (tabela `followups`, migration `007`): mover um card pra cá abre modal de **data + mensagem**. Um job `pg_cron` (`monjaro_followups`, diário às 12:00 UTC ≈ 9h Brasília) chama `monjaro.enviar_followups()`, que envia as mensagens vencidas via **Evolution API** (`pg_net` → `POST /message/sendText/{instance}`) e marca `enviado_em`. Credenciais em `monjaro.config` (`evolution_url`, `evolution_instance`, `evolution_apikey`) — RLS deny, anon não lê. Um followup pendente por cliente; sair da coluna cancela (`is_active=false`); após enviado, o card volta à derivação normal.
+**Ações na ficha do cliente** (folha): WhatsApp, nova venda, agendar mensagem, cancelar mensagem agendada, marcar/encerrar negociação, "Não quer agora" (perdido, cancela a mensagem agendada) e "Retomar".
+- `negociacao_em` e `perdido_em` são **limpos** ao criar venda nova.
+- Remover uma venda (na edição) devolve o estoque **e desfaz as baixas dela** (senão viram "baixa em pedido inválido" nos alertas).
 
-**Mensagem reescrita por IA sob demanda** (migrations `019`/`022`, corrige o desenho da `018` que era automático em background — não era o que o operador precisava): no modal de Follow-up, o campo **Data** já vem preenchido com **amanhã** (folga de 1 dia até o cron das 9h). O botão **"✨ Reescrever com IA"** troca o rascunho pelo texto gerado, sem sair do modal:
+**Follow-up** (tabela `followups`, migration `007`): agendado pela ficha do cliente (modal de data + mensagem, data padrão amanhã). Um job `pg_cron` (`monjaro_followups`, diário às 12:00 UTC ≈ 9h Brasília) chama `monjaro.enviar_followups()`, que envia as mensagens vencidas pela **Evolution API** e marca `enviado_em`. Credenciais em `monjaro.config` (RLS deny, anon não lê). Um follow-up pendente por cliente.
 
-- O role `anon` tem `statement_timeout = 3s` (guarda de segurança do Supabase, vale pra toda query do app) — curto demais pra esperar uma LLM responder (`SET LOCAL` dentro da função **não** ajuda: o prazo do statement já está fixado no valor de quando ele começou, mudar no meio não estende). Por isso o fluxo é em **duas chamadas RPC rápidas**, não uma só bloqueada:
-  1. `monjaro.iniciar_reescrita_ia(rascunho, nome_cliente)` — dispara a chamada à API de chat completions via `pg_net` (fire-and-forget) e devolve o `request_id` na hora (milissegundos).
-  2. `monjaro.checar_resposta_ia(request_id)` — o client chama a cada ~1s (até 20x) até vir o texto pronto; cada chamada é uma leitura simples de `net._http_response`, sempre rápida.
-- O rascunho digitado vira a base do prompt (a IA varia o texto, não descarta).
-- Se a IA não responder a tempo, falhar, ou `monjaro.config` não tiver `ai_chat_url`/`ai_chat_token`/`ai_model`, o botão mostra erro (toast) e **o rascunho original permanece no campo** — o operador decide se tenta de novo ou agenda como está.
-- Não há automação em background: só roda quando o operador clica no botão.
-
-- Retomada pro funil é automática via alerta de recompra (§1); inclusão manual acontece ao cadastrar o cliente (entra sem pedido → Não iniciada).
-- "Não iniciada" ordena por urgência: atrasados → novos → alertas. "Entregue" ordena do mais recente.
-
-**Perdido** (`clientes.perdido_em`, migration `005`): cliente disse que não quer.
-- Marcado no detalhe do cliente (botão "Perdido"); sai dos **alertas** e da retomada automática.
-- Fica na coluna Perdido por `PERDIDO_DIAS_VISIVEL = 14` dias (constante em `clientes.js`); depois some do funil, mas continua fora dos alertas.
-- Volta ao ciclo com **novo pedido** (pedido com data posterior a `perdido_em` anula o perdido — sem write extra) ou pelo botão **Retomar** (limpa `perdido_em`).
-
-**Arrasto** (mouse: imediato; touch: segurar ~200ms) — cada movimento grava a mudança correspondente:
-| Movimento | Efeito |
-|---|---|
-| qualquer → Perdido | `marcarPerdido` (com confirmação) |
-| qualquer → Follow-up | modal de data+mensagem → agenda envio automático |
-| Pendente/Pago → Follow-up | confirmação + modal; **salvar o follow-up remove o pedido em aberto** (estoque volta ao lote). Abandonar o modal não remove nada. |
-| saiu do Follow-up | cancela o followup pendente, depois aplica o destino |
-| Perdido → Não iniciada | `retomarCliente` |
-| Entregue → Não iniciada | `marcarNegociacao` (retomada manual) |
-| Pendente/Pago → Não iniciada | **remove o pedido em aberto** (confirmação; estoque volta) + `marcarNegociacao` |
-| → Pago | `pagamento = pago` + `entrega = aguardando` |
-| → Entregar medicação | `pagamento = pago` + `entrega = separado` (bonificado mantém `bonificado`) |
-| → Concluído | `pagamento = pago` + `entrega = entregue` (bonificado mantém `bonificado`) |
-| → Pendente | correção: `pagamento = pendente` |
-| Não iniciada/Perdido → fase de pedido | abre **novo pedido** pré-preenchido (novo ciclo); salvar conclui o movimento |
-
-**Coluna Follow-up**: cards agrupados por data com subcabeçalhos ("Hoje", "Amanhã", "Atrasado · dd/mm", dd/mm) pra enxergar a fila de mensagens. Badge **×N** no card = quantas vezes o cliente voltou ao Follow-up no ciclo atual (linhas de `followups` criadas após o último pedido; N ≥ 2). Todos os cards do funil mostram badge "a cada N dias" quando há frequência (efetiva da view).
+**Mensagem reescrita por IA sob demanda** (migrations `019`/`022`): o botão **"✨ Reescrever com IA"** do modal troca o rascunho pelo texto gerado.
+- O role `anon` tem `statement_timeout = 3s`, curto demais para esperar a LLM. Por isso são **duas chamadas RPC rápidas**: `monjaro.iniciar_reescrita_ia(rascunho, nome)` devolve o `request_id` na hora, e `monjaro.checar_resposta_ia(request_id)` é consultada a cada ~1s (até 20x).
+- Se a IA falhar ou não estiver configurada (`ai_chat_url`/`ai_chat_token`/`ai_model`), o rascunho original permanece.
 
 ## 7. Datas e fuso
 
@@ -217,19 +196,22 @@ Objetivo: cada real que entrou ou saiu tem um registro, e os números do Finance
 - Uma baixa = um valor recebido de um pedido. **Parcial permitida**: várias baixas por pedido (ex.: Pix de 750 + 750).
 - Manual (dinheiro, outro banco, cartão fora do MP): operador informa valor, data, forma e taxa.
 - Casada com o extrato: valor ≤ o que ainda está livre no pagamento do MP; **taxa rateada** pelo valor e **data do extrato** — calculadas pelo banco, não pelo app. Um pagamento do MP pode quitar mais de um pedido (soma das baixas ≤ valor dele).
-- Status do pedido só **avança** com a baixa: `pendente → parcial → pago`. Nunca rebaixa um pedido já pago (tiraria o cliente da coluna do funil); a divergência aparece nos alertas.
-- Desfazer = soft delete da baixa; o status do pedido não volta sozinho.
+- Status do pedido só **avança** com a baixa: `pendente → parcial → pago`. Nunca rebaixa um pedido já pago; a divergência aparece nos alertas.
+- Desfazer = soft delete da baixa; o status do pedido não volta sozinho. O "Desfazer" do aviso logo após ligar (conferência ou "Recebi") devolve também o status anterior.
 - Pedido bonificado não recebe baixa.
 
 ### Extrato do Mercado Pago (`mp_pagamentos`)
 - Job `monjaro_mp_sync` (pg_cron, a cada 15 min) busca `/v1/payments/search` dos últimos 30 dias (180 na primeira carga) e atualiza status/estornos.
 - Só entra o que a conta **recebeu** (`collector_id` = a própria conta). A busca também devolve compras feitas pelo titular — essas ficam fora.
 - Nenhum dado do pagador é gravado. O Pix recebido chega **sem nome e sem referência**, então o casamento é sempre confirmado pelo operador.
-- Sugestão de pedido: pedidos com valor em aberto, até 45 dias de distância; ordena por diferença de valor e depois por proximidade de data.
-- "Não é venda" marca `ignorado` (some da fila; reversível).
+- **Conferência um por vez** (folha "Conferir Mercado Pago", aberta no Hoje, Vendas ou Dinheiro): cada pagamento mostra até 4 vendas sugeridas (em aberto, até 45 dias de distância, por diferença de valor e depois por proximidade de data).
+  - A de **valor igual** já vem marcada.
+  - Sem valor igual, se **duas vendas somam o valor**, as duas vêm marcadas ("juntas fecham o valor").
+  - Dá para marcar várias, buscar outra venda pelo nome, pular, ou marcar "Não é venda" (`ignorado`, reversível em Dinheiro).
+  - Confirmar cria uma baixa por venda marcada, na ordem marcada, até esgotar o pagamento. Se uma falhar, as já criadas são desfeitas (tudo ou nada).
 
 ### Pedido "pago sem comprovante"
-Pedido marcado `pago` sem baixa que cubra o valor. Continua contando como receita (o operador já declarou o pagamento), mas aparece na aba A receber para ser casado com o extrato ou ganhar baixa manual.
+Pedido marcado `pago` sem baixa que cubra o valor. Continua contando como receita (o operador já declarou o pagamento) e aparece como opção na conferência do Mercado Pago. Venda paga em dinheiro já nasce com a baixa manual, então não fica pendente de comprovante.
 
 ### Contas a pagar dos lotes (`pagamentos_lote`)
 - `a_pagar = custo_total − pagamentos registrados` para lotes `pendente`/`parcial`. Status do lote avança como o do pedido.
@@ -240,3 +222,26 @@ Pedido marcado `pago` sem baixa que cubra o valor. Continua contando como receit
 - `pago_com_saldo`: pedido pago com baixas que não cobrem o valor.
 - `mp_estornado`: pagamento do MP estornado que tem baixa — desfazer a baixa.
 - `lote_pago_a_mais`: pagamentos ao fornecedor acima do custo do lote.
+
+## 10. Entregas, venda sem cliente e inventário (migration `027`)
+
+Duas pessoas entregam (Lucas e Maysa), e parte das entregas não era registrada: o estoque do app divergia do físico.
+
+### Quem entregou (`pedidos.entregue_por`)
+- `lucas` ou `maysa`. Pedido ao marcar a entrega ("Entreguei" → escolher quem) e na venda já entregue. O app lembra a última escolha neste aparelho.
+- Opcional: vendas antigas ficam sem a informação ("não informado").
+
+### Venda sem cliente (`clientes.generico`)
+- Um único cliente **"Não identificado"** (criado pela 027, sem WhatsApp) para venda cujo comprador ninguém sabe.
+- A venda entra normalmente (baixa o estoque). Se foi paga pelo Mercado Pago, fica "pago sem comprovante" e aparece como opção na conferência para ser casada com o Pix certo.
+- Fica fora das listas de clientes, dos alertas, do WhatsApp e da escolha de indicador.
+
+### Inventário (`inventarios` + `ajustes_estoque`)
+- **Contar estoque** (tela Estoque, Ajustes ou aviso no Hoje): o operador informa quantas ampolas existem de fato, somando as dele e as da Maysa. O app grava a contagem com o que esperava (`qtd_sistema` = soma de `qtd_disp` dos lotes que já chegaram).
+- Diferença zero: só registra. Diferença ≠ 0: o operador decide entre
+  - registrar a venda que faltou (pode ser "Não identificado");
+  - lançar **perda** (sai dos lotes com estoque, do mais novo para o mais antigo; o custo continua no lote, sem receita);
+  - lançar **sobra** (volta aos lotes com espaço, do mais novo);
+  - decidir depois (a contagem fica no histórico).
+- O ajuste é desfeito por soft delete (`is_active = false`); o trigger devolve o `qtd_disp`. Lote e quantidade de um ajuste não mudam depois de gravados.
+- Hoje mostra o aviso "Contar o estoque" quando nunca houve contagem ou a última tem mais de 30 dias.
