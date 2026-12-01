@@ -54,37 +54,75 @@ export function el(tag, attrs = {}, ...children) {
 }
 
 export function renderInto(container, nodes) {
-  container.replaceChildren(...[].concat(nodes));
+  // replaceChildren(null) vira o texto "null" — blocos condicionais devolvem null.
+  container.replaceChildren(...[].concat(nodes).filter((n) => n != null));
 }
 
 export function loadingState(container, msg = 'Carregando...') {
-  renderInto(container, el('div', { class: 'loading' }, msg));
+  renderInto(container, el('div', { class: 'loading', role: 'status', 'aria-label': msg },
+    el('div', { class: 'skeleton', 'aria-hidden': 'true' },
+      ...[0, 1].map(() => el('div', { class: 'skeleton-card' },
+        el('div', { class: 'skeleton-line' }), el('div', { class: 'skeleton-line' }))))));
 }
 
-export function emptyState(container, icon, msg) {
-  renderInto(container, el('div', { class: 'empty' }, el('div', { class: 'icon' }, icon), el('div', {}, msg)));
+export function emptyState(container, icon, msg, action) {
+  renderInto(container, el('div', { class: 'empty' }, el('div', { class: 'icon', 'aria-hidden': 'true' }, icon),
+    el('div', {}, msg), action ? el('button', { class: 'btn btn-primary', onclick: action.onClick }, action.label) : null));
 }
 
-export function errorState(container) {
-  renderInto(container, el('div', { class: 'error-msg' }, 'Não consegui falar com o banco. Confere a conexão e tenta de novo.'));
+export function errorState(container, onRetry) {
+  renderInto(container, el('div', { class: 'error-msg', role: 'alert' },
+    el('div', {}, 'Não consegui falar com o banco. Confere a conexão e tenta de novo.'),
+    onRetry ? el('button', { class: 'btn btn-outline', onclick: onRetry }, 'Tentar de novo') : null));
 }
 
 // ---- Modais slide-up ----
 export function openModal(id) {
-  document.getElementById(id).classList.add('open');
+  const overlay = document.getElementById(id);
+  overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
+  // Só com mouse: no iPhone o foco abriria o teclado por cima do cadastro aberto para consulta.
+  if (matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    requestAnimationFrame(() => {
+      overlay.querySelector('form .form-input:not([type="hidden"])')?.focus({ preventScroll: true });
+    });
+  }
 }
 export function closeModal(id) {
-  document.getElementById(id).classList.remove('open');
-  document.body.style.overflow = '';
+  const overlay = document.getElementById(id);
+  if (overlay.contains(document.activeElement)) document.activeElement.blur();
+  overlay.classList.remove('open');
+  if (!document.querySelector('.modal-overlay.open')) document.body.style.overflow = '';
 }
 // Fechar tocando no overlay (fora do modal).
 document.addEventListener('click', (e) => {
-  if (e.target.classList?.contains('modal-overlay')) {
-    e.target.classList.remove('open');
-    document.body.style.overflow = '';
+  if (e.target.classList?.contains('modal-overlay') && e.target.id) {
+    closeModal(e.target.id);
   }
 });
+document.addEventListener('click', (e) => {
+  const closeButton = e.target.closest?.('[data-close-modal]');
+  if (closeButton) closeModal(closeButton.dataset.closeModal);
+});
+document.querySelectorAll('.modal-header').forEach((header) => {
+  let startY = null;
+  header.addEventListener('touchstart', (e) => { startY = e.touches[0].clientY; }, { passive: true });
+  header.addEventListener('touchend', (e) => {
+    if (startY !== null && e.changedTouches[0].clientY - startY > 80) {
+      closeModal(header.closest('.modal-overlay').id);
+    }
+    startY = null;
+  }, { passive: true });
+});
+if (window.visualViewport) {
+  const syncModalViewport = () => {
+    document.documentElement.style.setProperty('--visual-viewport-height', `${window.visualViewport.height}px`);
+    document.documentElement.style.setProperty('--visual-viewport-top', `${window.visualViewport.offsetTop}px`);
+  };
+  window.visualViewport.addEventListener('resize', syncModalViewport);
+  window.visualViewport.addEventListener('scroll', syncModalViewport);
+  syncModalViewport();
+}
 
 // ---- Confirmação estilizada (substitui window.confirm) ----
 export function confirmar(mensagem, { rotulo = 'Confirmar', perigo = true } = {}) {
@@ -121,10 +159,13 @@ export function submitOnce(form, handler) {
     form.dataset.busy = '1';
     const botoes = [...form.querySelectorAll('button')];
     botoes.forEach((b) => { b.disabled = true; });
+    const submit = form.querySelector('[type="submit"]');
+    submit?.setAttribute('aria-busy', 'true');
     try {
       await handler(e);
     } finally {
       delete form.dataset.busy;
+      submit?.removeAttribute('aria-busy');
       botoes.forEach((b) => { b.disabled = false; });
     }
   });
@@ -144,11 +185,8 @@ export function onClickOnce(botao, handler) {
 
 // ---- Toast curto ("Salvo.") ----
 export function toast(msg, { duracao } = {}) {
-  const t = el('div', { class: 'card' }, msg);
-  Object.assign(t.style, {
-    position: 'fixed', bottom: '90px', left: '50%', transform: 'translateX(-50%)',
-    zIndex: 200, padding: '10px 18px', fontSize: '14px',
-  });
+  document.querySelector('.toast')?.remove();
+  const t = el('div', { class: 'toast', role: 'status' }, msg);
   document.body.append(t);
   setTimeout(() => t.remove(), duracao || (msg.length > 60 ? 5000 : 2000));
 }

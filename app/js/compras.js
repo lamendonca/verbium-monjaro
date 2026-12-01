@@ -48,10 +48,11 @@ function itemLote(lote, onEdit) {
   return el('div', { class: 'list-item' },
     el('div', { class: 'info' },
       el('div', { class: 'title' }, lote.referencia || `Lote de ${fmtData(lote.data)}`),
-      el('div', { class: 'sub' },
-        Number(lote.custo_total) > 0
-          ? `${fmtData(lote.data)} · ${lote.qtd_disp}/${lote.qtd} disponível · ${fmtMoney(lote.custo_total)} (${fmtMoney(lote.custo_unit)}/un)`
-          : `${fmtData(lote.data)} · ${lote.qtd_disp}/${lote.qtd} disponível`),
+      el('div', { class: 'lot-stock' },
+        el('strong', {}, `${lote.qtd_disp}/${lote.qtd}`), ' disponível'),
+      el('div', { class: 'sub' }, `${fmtData(lote.data)}${Number(lote.custo_total) > 0
+        ? ` · ${fmtMoney(lote.custo_total)} · ${fmtMoney(lote.custo_unit)}/un`
+        : ''}`),
       el('div', { class: 'badges' },
         el('span', { class: `badge ${cls}` }, label),
         Number(lote.custo_total) > 0
@@ -109,10 +110,11 @@ export function initCompras() {
     loadingState(container);
     try {
       const lotes = await listarLotes();
-      if (!lotes.length) return emptyState(container, '📦', 'Nenhum lote ainda. Toque em + para cadastrar.');
+      if (!lotes.length) return emptyState(container, '📦', 'Nenhum lote ainda. Cadastre o primeiro.',
+        { label: 'Novo lote', onClick: () => abrirModal(null) });
       renderInto(container, lotes.map((l) => itemLote(l, abrirModal)));
     } catch {
-      errorState(container);
+      errorState(container, refresh);
     }
   }
 

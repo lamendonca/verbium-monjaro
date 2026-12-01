@@ -161,6 +161,7 @@ Perguntar **uma vez** com as opções mapeadas — não implementar suposição.
 - [x] Lançamentos avulsos (despesa/receita por cliente), incorporados ao lucro por cliente e ao consolidado (migration `015`)
 - [x] Dashboard Financeiro: ticket médio, margem %, variação vs. mês anterior, gráfico de tendência mensal em SVG nativo (`app/js/chart.js`, migration `016`)
 - [x] Follow-up com mensagem gerada por IA (trigger + polling `pg_net`/`pg_cron`, fallback pro template original) — migrations `017`/`018`; aguarda o Lucas preencher `monjaro.config.ai_chat_url/ai_chat_token/ai_model` pra ativar
+- [x] Refresh de UX (Início, Clientes, Lotes e modais de cliente/lote/follow-up): indicador de fases no funil, modais com cabeçalho fixo e Salvar fixo, skeleton, estados vazio/erro com ação, alvos de 44px — spec em `docs/specs/ux-refresh/`
 
 > Estrutura: além dos módulos spec'ados existem `app/js/ui.js` (helpers de
 > apresentação compartilhados) e `app/js/inicio.js` (dashboard — compõe

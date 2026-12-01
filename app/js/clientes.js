@@ -160,7 +160,7 @@ function itemCliente(cliente, recompra, onEdit, onDetalhe, onTag) {
 
 // ---- Detalhe do cliente (histórico completo) ----
 const badgePag = {
-  pago: ['badge-green', 'Pago'], parcial: ['badge-yellow', 'Parcial'], pendente: ['badge-yellow', 'Pendente'],
+  pago: ['badge-green', 'Pago'], parcial: ['badge-yellow', 'Parcial'], pendente: ['badge-red', 'Pendente'],
   bonificado: ['badge-purple', 'Bonificado'],
 };
 const badgeEnt = {
@@ -404,7 +404,10 @@ export function initClientes() {
       .filter((c) => c.nome.toLowerCase().includes(termo))
       .filter(aplicarFiltroTag);
     if (!filtrados.length) {
-      return emptyState(container, '👤', termo || filtroTag ? 'Nenhum cliente nesse filtro.' : 'Nenhum cliente ainda. Toque em + para cadastrar.');
+      return emptyState(container, '👤', termo || filtroTag ? 'Nenhum cliente nesse filtro.' : 'Nenhum cliente ainda. Cadastre o primeiro.',
+        termo || filtroTag
+          ? { label: 'Limpar busca', onClick: () => { busca.value = ''; filtroTag = null; render(); } }
+          : { label: 'Novo cliente', onClick: () => abrirModal(null) });
     }
     renderInto(container, filtrados.map((c) => itemCliente(
       c, cache.recompra.get(c.id), abrirModal,
@@ -420,7 +423,7 @@ export function initClientes() {
       cache = { clientes, recompra: new Map(recompra.map((r) => [r.cliente_id, r])) };
       render();
     } catch {
-      errorState(container);
+      errorState(container, refresh);
     }
   }
 
