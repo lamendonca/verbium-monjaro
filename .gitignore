@@ -16,3 +16,9 @@ chat-export-*.json
 .DS_Store
 Thumbs.db
 *.log
+
+# Segredos locais (service_role, chaves SSH)
+.secrets/
+
+# Campanhas de WhatsApp: prévias e logs com telefones de clientes
+campanhas/

@@ -161,6 +161,7 @@ Perguntar **uma vez** com as opções mapeadas — não implementar suposição.
 - [x] Lançamentos avulsos (despesa/receita por cliente), incorporados ao lucro por cliente e ao consolidado (migration `015`)
 - [x] Dashboard Financeiro: ticket médio, margem %, variação vs. mês anterior, gráfico de tendência mensal em SVG nativo (`app/js/chart.js`, migration `016`)
 - [x] Follow-up com mensagem gerada por IA (trigger + polling `pg_net`/`pg_cron`, fallback pro template original) — migrations `017`/`018`; aguarda o Lucas preencher `monjaro.config.ai_chat_url/ai_chat_token/ai_model` pra ativar
+- [x] Campanha de WhatsApp para a base (`scripts/campanha.py`: variação por IA + dry-run com código de aprovação + envio retomável; fora de `followups`) — migrations `023`/`024`; spec em `docs/specs/campanha-whatsapp/`
 
 > Estrutura: além dos módulos spec'ados existem `app/js/ui.js` (helpers de
 > apresentação compartilhados) e `app/js/inicio.js` (dashboard — compõe
