@@ -7,7 +7,7 @@ Data: 2026-12-01 · Branches: `feat/conciliacao-financeira` (schema, já na main
   - recebimentos, pagamentos ao fornecedor e espelho do extrato do Mercado Pago;
   - sincronizador `pg_cron` a cada 15 min;
   - views com uma única regra de receita (líquida de taxa).
-- **`sql/026_conciliacao_ajustes.sql`** (**pendente de aplicação**): correções da revisão de segurança e integridade (abaixo).
+- **`sql/026_conciliacao_ajustes.sql`** (aplicada pelo operador): correções da revisão de segurança e integridade (abaixo).
 - **`app/js/conciliacao.js`** + seção Conciliação no Financeiro:
   - KPIs e alertas de divergência;
   - abas A conciliar, A receber, A pagar e Conciliado;
@@ -41,6 +41,5 @@ Nenhuma brecha da fronteira do `anon` foi confirmada. A revisão apontou três f
 Endurecimento: a resposta do MP, que contém dados do pagador, passa a ser apagada logo após processada.
 
 ## Pendências
-- Aplicar `sql/026_conciliacao_ajustes.sql` no SQL Editor (operador).
 - Conciliar os 15 pagamentos do extrato com os pedidos (operador, pela tela).
 - Fase 2: cobrança gerada pelo app com referência e webhook.
