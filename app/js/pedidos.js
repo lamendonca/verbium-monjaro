@@ -425,9 +425,20 @@ export function initVendas(container) {
     loadingState(corpo);
     try {
       const [base, extrato] = await Promise.all([carregarBase(), carregarExtrato()]);
-      const seg = segmentado([['pend', 'Pendências'], ['todas', 'Todas']], estado.filtro, (v) => { estado.filtro = v; refresh(); }, 'Filtro');
       const vendas = base.pedidos;
-      if (estado.filtro === 'pend') {
+      // venda sem lote não baixa estoque nem tem custo: o lucro dela fica inflado
+      const semLote = vendas.filter((p) => !p.compra_id);
+      const seg = segmentado([['pend', 'Pendências'], ['todas', 'Todas'], ['semlote', `Sem lote${semLote.length ? ` (${semLote.length})` : ''}`]],
+        estado.filtro, (v) => { estado.filtro = v; refresh(); }, 'Filtro');
+      if (estado.filtro === 'semlote') {
+        renderInto(corpo, [
+          seg,
+          el('div', { class: 'dica' }, 'Venda sem lote não baixa o estoque e entra no lucro sem custo. Para corrigir: toque na venda, depois em Editar, escolha o lote em "Sai do lote" e salve.'),
+          el('div', { class: 'grupo' }, semLote.length
+            ? semLote.map((p) => linhaPedido(p, { comNome: true, onclick: () => abrirPedido(p.id) }))
+            : el('div', { class: 'vazio-linha' }, 'Todas as vendas estão ligadas a um lote.')),
+        ]);
+      } else if (estado.filtro === 'pend') {
         const entregar = vendas.filter((p) => p.entrega !== 'entregue').sort((a, b) => a.data.localeCompare(b.data));
         const receber = vendas.filter((p) => p.saldo > 0).sort((a, b) => a.data.localeCompare(b.data));
         const fila = filaDoExtrato(extrato);
