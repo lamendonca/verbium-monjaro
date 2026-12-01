@@ -323,6 +323,16 @@ export async function abrirVenda({ clienteId = null, pedido = null } = {}) {
               disabled: f.pag === 'bonificado',
               oninput: (e) => { f.valor = parseDecimal(e.target.value); f.valorEditado = true; const b = document.getElementById('nv-ok'); if (b) b.textContent = rotuloSalvar(); },
             }))),
+        // Lote à vista, em botões: de onde a ampola sai é decisão do operador
+        // (o mais antigo com estoque vem marcado).
+        el('div', { class: 'campo' }, el('span', {}, 'Sai do lote'),
+          el('div', { class: 'chips', role: 'group', 'aria-label': 'Lote', style: 'flex-wrap:wrap' },
+            [...opcoes, null].map((l) => el('button', {
+              class: 'chip', type: 'button', 'aria-pressed': String((l?.id ?? null) === (f.lote ?? null)),
+              onclick: () => { f.lote = l?.id ?? null; desenhar(); },
+            }, l ? nomeLote(l) : 'Sem lote', l ? el('b', {}, `${livreNoLote(l)} livres`) : null))),
+          !opcoes.length ? el('div', { class: 'dica warn' }, 'Nenhum lote com ampolas livres. Cadastre o lote em Estoque ou deixe "Sem lote".')
+            : lote && livreNoLote(lote) < f.qtd ? el('div', { class: 'dica warn' }, `Só há ${livreNoLote(lote)} livre(s) nesse lote.`) : null),
         el('div', { class: 'campo' }, el('span', {}, 'Pagamento'),
           segmentado(PAGAMENTOS, f.pag, (v) => { f.pag = v; desenhar(); }, 'Pagamento')),
         f.pag === 'pago' && !editando ? segmentado([['pix', 'Pix'], ['cartao', 'Cartão'], ['dinheiro', 'Dinheiro']], f.forma, (v) => { f.forma = v; desenhar(); }, 'Forma') : null,
@@ -336,17 +346,6 @@ export async function abrirVenda({ clienteId = null, pedido = null } = {}) {
           segmentado([['entregue', 'Já entregue'], ['aguardando', 'Vai entregar']], f.ent, (v) => { f.ent = v; desenhar(); }, 'Entrega')),
         f.ent === 'entregue' ? el('div', { class: 'campo' }, el('span', {}, 'Quem entregou'),
           segmentado([['lucas', 'Lucas'], ['maysa', 'Maysa']], f.entregador, (v) => { f.entregador = v; desenhar(); }, 'Quem entregou')) : null,
-        lote || opcoes.length
-          ? el('div', { class: 'dica' }, icone('caixa', 15), ' Sai do ', el('b', {}, nomeLote(lote)), lote ? ` · ${livreNoLote(lote)} livres` : '',
-            opcoes.length > 1 || (opcoes.length && !lote) ? el('button', {
-              class: 'link', type: 'button', style: 'margin-left:6px',
-              onclick: () => {
-                const ids = [...opcoes.map((l) => l.id), null];
-                f.lote = ids[(ids.indexOf(f.lote) + 1) % ids.length];
-                desenhar();
-              },
-            }, 'trocar') : null)
-          : el('div', { class: 'dica warn' }, 'Sem estoque livre cadastrado: a venda fica sem lote. Cadastre o lote em Estoque.'),
         el('details', { class: 'mais', open: editando || null },
           el('summary', {}, 'Mais opções'),
           el('div', { class: 'pilha' },
