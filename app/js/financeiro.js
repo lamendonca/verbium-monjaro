@@ -1,5 +1,6 @@
 // financeiro.js — lucro por lote, por cliente e consolidado.
-// Fórmulas em business-rules.md §4. 'parcial' conta como a receber no MVP.
+// Fórmulas em business-rules.md §4/§7. Toda receita sai de v_pedido_financeiro
+// (pedido pago, líquido de taxa) — lote, mês, cliente e consolidado batem entre si.
 
 import { db, list, insert, update, softDelete, listView } from './db.js';
 import {
@@ -8,22 +9,22 @@ import {
 } from './ui.js';
 import { listarClientes } from './clientes.js';
 import { graficoTendencia } from './chart.js';
+import { initConciliacao, pedidosFinanceiro } from './conciliacao.js';
 
 export const lucroPorLote = () => listView('v_lucro_por_lote');
 
-export async function lucroPorCliente() {
-  const { data, error } = await db.from('pedidos')
-    .select('cliente_id, qtd, valor, compra_id, cliente:cliente_id(nome), lote:compra_id(custo_unit)')
-    .eq('is_active', true);
-  if (error) throw new Error(error.message);
+// Antes somava receita de pedido não pago (o total por cliente não batia com
+// o do lote). Agora usa a mesma receita da view: só pago, líquido de taxa.
+export async function lucroPorCliente(pedidos) {
+  const data = pedidos || await pedidosFinanceiro();
   const porCliente = new Map();
   for (const p of data) {
     const c = porCliente.get(p.cliente_id) ||
       { id: p.cliente_id, nome: p.cliente?.nome || '—', receita: 0, custo: 0, pedidos: 0, naoRastreado: false };
-    c.receita += Number(p.valor);
+    c.receita += Number(p.receita);
+    c.custo += Number(p.custo);
     c.pedidos += 1;
-    if (p.compra_id && p.lote) c.custo += p.qtd * Number(p.lote.custo_unit);
-    else c.naoRastreado = true; // sem lote vinculado → custo desconhecido (0)
+    if (p.pagamento === 'pago' && p.custo_nao_rastreado) c.naoRastreado = true; // sem lote → custo desconhecido (0)
     porCliente.set(p.cliente_id, c);
   }
   return [...porCliente.values()]
@@ -61,8 +62,8 @@ export async function lancamentosPorCliente() {
 // único número de lucro por cliente — inclui clientes que só têm avulso,
 // sem pedido nenhum. Fica na camada de tela pra não misturar as duas fontes
 // de dado dentro das funções de agregação.
-export async function lucroPorClienteComAvulsos() {
-  const [base, avulsos] = await Promise.all([lucroPorCliente(), lancamentosPorCliente()]);
+export async function lucroPorClienteComAvulsos(pedidos) {
+  const [base, avulsos] = await Promise.all([lucroPorCliente(pedidos), lancamentosPorCliente()]);
   const restantes = new Map(avulsos);
   const combinado = base.map((c) => {
     const a = restantes.get(c.id);
@@ -79,22 +80,22 @@ export async function lucroPorClienteComAvulsos() {
   return combinado.sort((x, y) => y.lucro - x.lucro);
 }
 
-export async function consolidado() {
-  const [lotes, viewLotes, { data: pedidos, error }, lancamentos] = await Promise.all([
+export async function consolidado(pedidosPre) {
+  const [lotes, viewLotes, pedidos, lancamentos] = await Promise.all([
     list('compras', { select: 'custo_total' }),
     lucroPorLote(),
-    db.from('pedidos').select('valor, pagamento').eq('is_active', true),
+    pedidosPre || pedidosFinanceiro(),
     list('lancamentos', { select: 'tipo, valor' }),
   ]);
-  if (error) throw new Error(error.message);
   const avulsos = lancamentos.reduce(
     (s, l) => s + (l.tipo === 'receita' ? Number(l.valor) : -Number(l.valor)), 0);
   return {
     investido: lotes.reduce((s, l) => s + Number(l.custo_total), 0),
-    recebido: pedidos.filter((p) => p.pagamento === 'pago').reduce((s, p) => s + Number(p.valor), 0),
-    // bonificado é brinde — não é dinheiro a entrar
-    a_receber: pedidos.filter((p) => p.pagamento === 'pendente' || p.pagamento === 'parcial')
-      .reduce((s, p) => s + Number(p.valor), 0),
+    // pago: valor menos taxa; parcial: o líquido que já entrou
+    recebido: pedidos.reduce((s, p) =>
+      s + (p.pagamento === 'pago' ? Number(p.receita) : Number(p.recebido_liquido)), 0),
+    // só o que falta de pendente/parcial; bonificado é brinde, não entra
+    a_receber: pedidos.reduce((s, p) => s + Number(p.saldo), 0),
     lucro_total: viewLotes.reduce((s, l) => s + Number(l.lucro), 0) + avulsos,
   };
 }
@@ -316,6 +317,8 @@ export function initFinanceiro() {
   mesIndicacoes.addEventListener('change', renderIndicacoes);
 
   const graficoContainer = document.getElementById('fin-grafico-tendencia');
+  // baixa/pagamento mudam receita, a receber e lucro: recarrega a tela toda
+  const refreshConciliacao = initConciliacao({ onMudanca: () => refresh() });
 
   async function refresh() {
     loadingState(listaLotes);
@@ -323,9 +326,11 @@ export function initFinanceiro() {
     loadingState(listaLancamentos);
     loadingState(graficoContainer);
     renderIndicacoes();
+    refreshConciliacao();
     try {
+      const pedidos = await pedidosFinanceiro();
       const [cons, lotes, clientes, lancamentos, kpis, mensal] = await Promise.all([
-        consolidado(), lucroPorLote(), lucroPorClienteComAvulsos(), listarLancamentos(),
+        consolidado(pedidos), lucroPorLote(), lucroPorClienteComAvulsos(pedidos), listarLancamentos(),
         kpisAvancados(), tendenciaMensal(),
       ]);
       document.getElementById('fin-investido').textContent = fmtMoney(cons.investido);

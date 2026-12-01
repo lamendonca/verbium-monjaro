@@ -81,7 +81,8 @@ Todas com `id UUID`, `is_active BOOLEAN`, `created_at`, `updated_at`.
 | Alerta de recompra | Avisar **10 dias** antes de `ultimo_pedido + frequencia` dias. |
 | Status do alerta | `atrasado` (passou da data) · `alerta` (≤ 10 dias) · `ok` (> 10 dias). |
 | Estoque | `compras.qtd_disp` decrementa ao vincular um pedido ao lote. |
-| Lucro por lote | receita dos pedidos **pagos** vinculados − custo do lote; lote com custo 0 (estoque em mãos) fora da view. |
+| Lucro por lote | receita dos pedidos **pagos** vinculados (líquida de taxa) − custo do lote; lote com custo 0 (estoque em mãos) fora da view. |
+| Conciliação | baixa parcial em `recebimentos`, casamento com o extrato do Mercado Pago confirmado pelo operador, contas a pagar em `pagamentos_lote` (`business-rules.md` §9). |
 | Lucro por cliente | receita recebida − custo estimado via lote vinculado. |
 | Bonificado | `pedidos.pagamento='bonificado'`: brinde manual (valor 0, baixa estoque, sem receita/a receber). Regra de campanha é do operador. |
 | Indicações | `indicado_por` + seção mensal no Financeiro (vendas pagas de indicados, diretas/indiretas pela cadeia). |
@@ -163,11 +164,12 @@ Perguntar **uma vez** com as opções mapeadas — não implementar suposição.
 - [x] Follow-up com mensagem gerada por IA (trigger + polling `pg_net`/`pg_cron`, fallback pro template original) — migrations `017`/`018`; aguarda o Lucas preencher `monjaro.config.ai_chat_url/ai_chat_token/ai_model` pra ativar
 - [x] Campanha de WhatsApp para a base (`scripts/campanha.py`: variação por IA + dry-run com código de aprovação + envio retomável; fora de `followups`) — migrations `023`/`024`; spec em `docs/specs/campanha-whatsapp/`
 - [x] Refresh de UX (Início, Clientes, Lotes e modais de cliente/lote/follow-up): indicador de fases no funil, modais com cabeçalho fixo e Salvar fixo, skeleton, estados vazio/erro com ação, alvos de 44px — spec em `docs/specs/ux-refresh/`
-- [ ] Conciliação financeira: schema + sincronizador Mercado Pago aplicados (migration `025`, job `monjaro_mp_sync` a cada 15 min); tela de baixa/conciliação/contas a pagar pendente
+- [x] Conciliação financeira (Financeiro → Conciliação): baixa parcial de pedido, fila "A conciliar" com o extrato do Mercado Pago (job `monjaro_mp_sync`, 15 min), contas a pagar dos lotes e alertas de divergência; receita líquida de taxa numa única view — migration `025`, `app/js/conciliacao.js`; spec em `docs/specs/conciliacao-financeira/`
 
 > Estrutura: além dos módulos spec'ados existem `app/js/ui.js` (helpers de
 > apresentação compartilhados) e `app/js/inicio.js` (dashboard — compõe
-> clientes/compras/financeiro, conforme mapa tela→módulo do `ui.md`).
+> clientes/compras/financeiro, conforme mapa tela→módulo do `ui.md`) e
+> `app/js/conciliacao.js` (seção Conciliação da tela Financeiro).
 
 ## Para aprofundar
 

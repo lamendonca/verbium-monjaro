@@ -105,6 +105,26 @@
           <div class="summary-card"><div class="label">A receber</div><div class="value" style="color: var(--warning)" id="fin-areceber">—</div></div>
           <div class="summary-card"><div class="label">Lucro líquido</div><div class="value" id="fin-lucro">—</div></div>
         </div>
+
+        <!-- Conciliação: baixa, extrato do Mercado Pago e contas a pagar (conciliacao.js) -->
+        <div class="section-title">Conciliação</div>
+        <div class="form-hint" id="conc-status" style="margin:-4px 0 10px"></div>
+        <div id="conc-alertas"></div>
+        <div class="summary-grid conc-kpis">
+          <div class="summary-card"><div class="label">A conciliar</div><div class="value" id="conc-kpi-conciliar">—</div><div class="form-hint" id="conc-kpi-conciliar-qtd"></div></div>
+          <div class="summary-card"><div class="label">A receber</div><div class="value" style="color: var(--warning)" id="conc-kpi-receber">—</div></div>
+          <div class="summary-card" style="grid-column: 1 / -1"><div class="label">Contas a pagar (lotes)</div><div class="value" style="color: var(--danger)" id="conc-kpi-pagar">—</div></div>
+        </div>
+        <div class="tabs conc-tabs" id="tabs-conciliacao">
+          <button class="tab active" type="button" data-aba="conciliar">A conciliar</button>
+          <button class="tab" type="button" data-aba="receber">A receber</button>
+          <button class="tab" type="button" data-aba="pagar">A pagar</button>
+          <button class="tab" type="button" data-aba="conciliado">Conciliado</button>
+        </div>
+        <div class="form-group hidden" style="margin-bottom:10px">
+          <input class="form-input" id="conc-mes" type="month" aria-label="Mês das baixas">
+        </div>
+        <div id="conc-lista"></div>
         <div class="summary-grid">
           <div class="summary-card"><div class="label">Ticket médio</div><div class="value" id="fin-ticket-medio">—</div></div>
           <div class="summary-card"><div class="label">Margem</div><div class="value" id="fin-margem">—</div></div>
@@ -409,6 +429,98 @@
         </div>
         <button type="submit" class="btn btn-primary">Salvar</button>
         <button type="button" class="btn btn-danger hidden" id="btn-remover-lancamento" style="width:100%; margin-top:10px">Remover lançamento</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Modal: baixa de pedido (manual ou casada com o extrato) ===== -->
+  <div class="modal-overlay" id="modal-baixa" role="dialog" aria-modal="true" aria-labelledby="modal-baixa-titulo">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-handle"></div>
+        <div class="modal-title" id="modal-baixa-titulo">Dar baixa</div>
+        <button type="button" class="modal-close" data-close-modal="modal-baixa" aria-label="Fechar baixa">×</button>
+      </div>
+      <form id="form-baixa">
+        <input type="hidden" id="baixa-pedido-id">
+        <input type="hidden" id="baixa-mp-id">
+        <div class="form-hint" id="baixa-contexto" style="margin-bottom:14px"></div>
+        <div class="form-group hidden" id="baixa-grupo-pedido">
+          <label class="form-label" for="baixa-pedido">Pedido *</label>
+          <select class="form-input" id="baixa-pedido"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="baixa-valor">Valor recebido (R$) *</label>
+          <input class="form-input" id="baixa-valor" type="text" inputmode="decimal" required>
+          <div class="form-hint">Pode ser parcial — o restante continua em aberto.</div>
+        </div>
+        <div id="baixa-grupo-manual">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="baixa-data">Data *</label>
+              <input class="form-input" id="baixa-data" type="date">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="baixa-forma">Forma</label>
+              <select class="form-input" id="baixa-forma">
+                <option value="pix">Pix</option>
+                <option value="dinheiro">Dinheiro</option>
+                <option value="cartao">Cartão</option>
+                <option value="transferencia">Transferência</option>
+                <option value="outro">Outro</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="baixa-taxa">Taxa (R$)</label>
+            <input class="form-input" id="baixa-taxa" type="text" inputmode="decimal" placeholder="0,00">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="baixa-obs">Observação</label>
+            <input class="form-input" id="baixa-obs" placeholder="opcional">
+          </div>
+        </div>
+        <div class="modal-actions"><button type="submit" class="btn btn-primary">Registrar baixa</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== Modal: pagamento ao fornecedor (lote) ===== -->
+  <div class="modal-overlay" id="modal-pagamento-lote" role="dialog" aria-modal="true" aria-labelledby="modal-pl-titulo">
+    <div class="modal">
+      <div class="modal-header">
+        <div class="modal-handle"></div>
+        <div class="modal-title" id="modal-pl-titulo">Pagar fornecedor</div>
+        <button type="button" class="modal-close" data-close-modal="modal-pagamento-lote" aria-label="Fechar pagamento">×</button>
+      </div>
+      <form id="form-pagamento-lote">
+        <input type="hidden" id="pl-compra-id">
+        <div class="form-hint" id="pl-contexto" style="margin-bottom:14px"></div>
+        <div class="form-group">
+          <label class="form-label" for="pl-valor">Valor pago (R$) *</label>
+          <input class="form-input" id="pl-valor" type="text" inputmode="decimal" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label class="form-label" for="pl-data">Data *</label>
+            <input class="form-input" id="pl-data" type="date" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="pl-forma">Forma</label>
+            <select class="form-input" id="pl-forma">
+              <option value="pix">Pix</option>
+              <option value="transferencia">Transferência</option>
+              <option value="dinheiro">Dinheiro</option>
+              <option value="cartao">Cartão</option>
+              <option value="outro">Outro</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="pl-obs">Observação</label>
+          <input class="form-input" id="pl-obs" placeholder="opcional">
+        </div>
+        <div class="modal-actions"><button type="submit" class="btn btn-primary">Registrar pagamento</button></div>
       </form>
     </div>
   </div>
