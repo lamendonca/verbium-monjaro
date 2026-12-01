@@ -115,6 +115,20 @@ Notas:
 - Entra no lucro por cliente (incorporado ao número exibido) e no consolidado do Financeiro: `lucro_total += Σreceita − Σdespesa` (ver `business-rules.md` §4).
 - Não afeta `investido`/`recebido`/`a_receber` do consolidado — esses são conceitos específicos de lote/pedido.
 
+### Conciliação (migration `025`)
+Regras em `business-rules.md` §9.
+
+| Tabela | Papel | anon |
+|---|---|---|
+| `recebimentos` | baixa de pedido: `pedido_id`, `mp_pagamento_id` (opcional), `data`, `valor_bruto`, `taxa`, `valor_liquido` (gerada), `forma`, `observacao` | SELECT/INSERT/UPDATE |
+| `pagamentos_lote` | pagamento ao fornecedor: `compra_id`, `data`, `valor`, `forma`, `observacao` | SELECT/INSERT/UPDATE |
+| `mp_pagamentos` | espelho do extrato MP (PK `mp_id`): `data`, `valor`, `liquido`, `taxa`, `metodo`, `tipo`, `operacao`, `status`, `referencia`, `descricao`, `ignorado` | SELECT + UPDATE só de `ignorado` |
+| `mp_sync` | fila das requisições `pg_net` do sincronizador | SELECT |
+
+- Triggers: `validar_recebimento` (bloqueia bonificado/inativo, teto do pagamento MP, taxa e data do extrato), `baixar_pedido` e `baixar_lote` (só promovem status).
+- `monjaro.mp_sincronizar()`: `SECURITY DEFINER`, executável só pelo `postgres` (pg_cron). Lê `mp_access_token` do `config` e grava `mp_user_id` ali.
+- Views (`security_invoker`): `v_pedido_financeiro` (uma linha por pedido: recebido, taxa, saldo, sem_comprovante, receita líquida, custo), `v_mp_extrato`, `v_lote_a_pagar`, `v_conciliacao_alertas`, `v_mp_status`. `v_lucro_por_lote` e `v_financeiro_mensal` passaram a derivar de `v_pedido_financeiro`.
+
 ### IA no follow-up (migrations `019`/`022`)
 Sem coluna nova em `followups` — a reescrita por IA é **sob demanda** (botão no modal, não automação em background; ver `business-rules.md` §6). `monjaro.config` ganhou as chaves `ai_chat_url`, `ai_chat_token`, `ai_model` (mesmo padrão RLS-deny das credenciais Evolution). Duas funções com `EXECUTE` liberado pro `anon` (únicas nesse caso — as demais de IA/envio são internas):
 - `monjaro.iniciar_reescrita_ia(rascunho, nome_cliente) RETURNS BIGINT` — dispara o `pg_net` e devolve o `request_id` na hora.

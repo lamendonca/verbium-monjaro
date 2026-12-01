@@ -575,3 +575,15 @@ button:focus-visible, a:focus-visible, .tab:focus-visible, .nav-item:focus-visib
 @media (prefers-reduced-motion: reduce) {
   .modal, .btn, .nav-item, .tab, .skeleton-line { animation: none !important; transition: none !important; }
 }
+
+/* ============ Conciliação (Financeiro) ============ */
+.conc-kpis { margin-top: 0; }
+.conc-alerta { margin-bottom: 8px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.4;
+  background: color-mix(in srgb, var(--danger) 12%, var(--card)); color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent); }
+.conc-sugestoes { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 10px; }
+/* Sugestão é o toque principal da fila: largura total, texto à esquerda, quebra se o nome for longo. */
+.conc-sugestao { width: 100%; justify-content: flex-start; text-align: left; white-space: normal; line-height: 1.3; padding: 8px 12px; }
+.conc-item .actions { flex-wrap: wrap; }
+.conc-tabs { scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; }
+.conc-tabs::-webkit-scrollbar { display: none; }

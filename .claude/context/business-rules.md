@@ -75,22 +75,23 @@ compras.custo_unit = custo_total / qtd      (calcular na aplicação ao salvar)
 
 ### Lucro por lote
 ```
-receita_lote = Σ pedidos.valor  (pedidos ativos com compra_id = lote E pagamento = 'pago')
+receita_lote = Σ (pedidos.valor − taxa das baixas)  (pedidos ativos do lote E pagamento = 'pago')
 lucro_lote   = receita_lote - compras.custo_total
 ```
-Fonte pronta: view `monjaro.v_lucro_por_lote` (migration `013`). Pendente/parcial ainda **não é receita** (aparece só no "a receber"); bonificado nunca é. Lotes com `custo_total = 0` (estoque em mãos, "sem pagamento") ficam **fora da view** — são só expedição e inflariam o lucro. Lucro de lote ainda não esgotado é parcial (parte do estoque não virou receita) — exibir junto `qtd_disp/qtd` para dar contexto.
+Fonte pronta: view `monjaro.v_lucro_por_lote` (migration `013`, receita líquida de taxa desde a `025` — vem de `v_pedido_financeiro`, ver §9). Pendente/parcial ainda **não é receita** (aparece só no "a receber"); bonificado nunca é. Lotes com `custo_total = 0` (estoque em mãos, "sem pagamento") ficam **fora da view** — são só expedição e inflariam o lucro. Lucro de lote ainda não esgotado é parcial (parte do estoque não virou receita) — exibir junto `qtd_disp/qtd` para dar contexto.
 
 ### Lucro por cliente
 Receita recebida do cliente menos o custo estimado das unidades que ele comprou, via custo unitário do lote de cada pedido, **incorporando os lançamentos avulsos** do cliente (abaixo):
 ```
-receita_cliente = Σ pedidos.valor          (do cliente, pedidos ativos)
-custo_cliente   = Σ (pedido.qtd * custo_unit_do_lote_vinculado)
+receita_cliente = Σ v_pedido_financeiro.receita   (do cliente: só pago, líquido de taxa)
+custo_cliente   = Σ (pedido.qtd * custo_unit_do_lote_vinculado)   (só pedidos pagos)
                   -- pedidos sem compra_id: custo desconhecido → tratar como 0
                      e sinalizar "custo não rastreado" na UI
 avulso_cliente  = Σ lancamentos.valor WHERE tipo='receita' - Σ lancamentos.valor WHERE tipo='despesa'
 lucro_cliente   = receita_cliente - custo_cliente + avulso_cliente
 ```
 Cliente sem nenhum pedido, mas com lançamento avulso, ainda aparece na lista (lucro = só o avulso).
+Até a `025` a receita por cliente somava também pedido não pago — o total por cliente não batia com o do lote. Agora lote, mês, cliente e consolidado usam a mesma receita.
 
 ### Lançamentos avulsos
 Despesa ou receita solta ligada a um cliente, fora do fluxo de pedido/lote (ex.: reembolso, taxa extra) — tabela `monjaro.lancamentos` (migration `015`). Cadastrada na tela Financeiro, sempre com um cliente vinculado. O sinal vem do `tipo` (`receita`/`despesa`); `valor` é sempre positivo no banco. Entra no lucro por cliente (acima) e no consolidado (abaixo) — não afeta `investido`/`recebido`/`a_receber`, que são conceitos específicos de lote/pedido.
@@ -98,12 +99,11 @@ Despesa ou receita solta ligada a um cliente, fora do fluxo de pedido/lote (ex.:
 ### Consolidado (tela Financeiro / KPIs do Início)
 ```
 investido    = Σ compras.custo_total            (lotes ativos)
-recebido     = Σ pedidos.valor WHERE pagamento='pago'
-a_receber    = Σ pedidos.valor WHERE pagamento IN ('pendente','parcial')   -- bonificado fora
+recebido     = Σ receita (pago, líquido de taxa) + Σ recebido_liquido (parcial)
+a_receber    = Σ saldo  (pendente/parcial: valor − baixas)            -- bonificado fora
 lucro_total  = Σ lucro_lote (v_lucro_por_lote) + Σ lancamentos.receita - Σ lancamentos.despesa
 ```
-
-> "Recebido parcial": no MVP, `parcial` conta como **a receber** (não temos coluna de valor pago parcial). Se o operador precisar do valor exato pago, adicionar `valor_pago` numa migration futura — não inventar agora.
+Fonte: `v_pedido_financeiro` (§9). O valor parcial recebido vem das baixas em `recebimentos`.
 
 ### Dashboard (KPIs avançados e tendência, migration `016`)
 ```
@@ -208,3 +208,35 @@ Fases **derivadas** dos dados — nenhum estado extra persistido. Por cliente at
 - "Excluir" qualquer registro = `is_active = false`. Nunca DELETE físico.
 - Listas e cálculos consideram só `is_active = true`.
 - Soft delete de lote **não** apaga pedidos vinculados; soft delete de pedido vinculado **devolve** estoque ao lote.
+
+## 9. Conciliação financeira (migration `025`)
+
+Objetivo: cada real que entrou ou saiu tem um registro, e os números do Financeiro batem com o extrato do Mercado Pago.
+
+### Baixa de pedido (`recebimentos`)
+- Uma baixa = um valor recebido de um pedido. **Parcial permitida**: várias baixas por pedido (ex.: Pix de 750 + 750).
+- Manual (dinheiro, outro banco, cartão fora do MP): operador informa valor, data, forma e taxa.
+- Casada com o extrato: valor ≤ o que ainda está livre no pagamento do MP; **taxa rateada** pelo valor e **data do extrato** — calculadas pelo banco, não pelo app. Um pagamento do MP pode quitar mais de um pedido (soma das baixas ≤ valor dele).
+- Status do pedido só **avança** com a baixa: `pendente → parcial → pago`. Nunca rebaixa um pedido já pago (tiraria o cliente da coluna do funil); a divergência aparece nos alertas.
+- Desfazer = soft delete da baixa; o status do pedido não volta sozinho.
+- Pedido bonificado não recebe baixa.
+
+### Extrato do Mercado Pago (`mp_pagamentos`)
+- Job `monjaro_mp_sync` (pg_cron, a cada 15 min) busca `/v1/payments/search` dos últimos 30 dias (180 na primeira carga) e atualiza status/estornos.
+- Só entra o que a conta **recebeu** (`collector_id` = a própria conta). A busca também devolve compras feitas pelo titular — essas ficam fora.
+- Nenhum dado do pagador é gravado. O Pix recebido chega **sem nome e sem referência**, então o casamento é sempre confirmado pelo operador.
+- Sugestão de pedido: pedidos com valor em aberto, até 45 dias de distância; ordena por diferença de valor e depois por proximidade de data.
+- "Não é venda" marca `ignorado` (some da fila; reversível).
+
+### Pedido "pago sem comprovante"
+Pedido marcado `pago` sem baixa que cubra o valor. Continua contando como receita (o operador já declarou o pagamento), mas aparece na aba A receber para ser casado com o extrato ou ganhar baixa manual.
+
+### Contas a pagar dos lotes (`pagamentos_lote`)
+- `a_pagar = custo_total − pagamentos registrados` para lotes `pendente`/`parcial`. Status do lote avança como o do pedido.
+- Lote `sem_pagamento` (estoque em mãos, custo 0) fica fora.
+
+### Divergências (`v_conciliacao_alertas`)
+- `recebido_a_mais`: baixas somam mais que o valor do pedido.
+- `pago_com_saldo`: pedido pago com baixas que não cobrem o valor.
+- `mp_estornado`: pagamento do MP estornado que tem baixa — desfazer a baixa.
+- `lote_pago_a_mais`: pagamentos ao fornecedor acima do custo do lote.
