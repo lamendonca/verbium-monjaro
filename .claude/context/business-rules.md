@@ -132,7 +132,7 @@ Fonte da tendência mensal: view `monjaro.v_financeiro_mensal` (receita/custo po
 
 ## 5. WhatsApp (acionamento)
 
-O app **não** envia mensagem automática — só abre o WhatsApp com a mensagem pronta.
+O botão de WhatsApp só abre o WhatsApp com a mensagem pronta. Envio automático existe em dois lugares, sempre feito pelo banco e nunca pelo app: o follow-up agendado (§6) e a campanha (§11).
 
 **Montagem do link:**
 ```
@@ -245,3 +245,22 @@ Duas pessoas entregam (Lucas e Maysa), e parte das entregas não era registrada:
   - decidir depois (a contagem fica no histórico).
 - O ajuste é desfeito por soft delete (`is_active = false`); o trigger devolve o `qtd_disp`. Lote e quantidade de um ajuste não mudam depois de gravados.
 - Hoje mostra o aviso "Contar o estoque" quando nunca houve contagem ou a última tem mais de 30 dias.
+
+## 11. Mensagem em massa (campanha, migration `028`)
+
+Substitui o script `scripts/campanha.py` nas próximas campanhas; o Natal 2026 saiu pelo script.
+
+- **Montar** (Clientes → megafone, Ajustes ou aviso no Hoje):
+  - nome e mensagem base;
+  - público: todos os ativos, por situação (Chamar, Em dia, Novos, Perdidos), por origem e/ou um a um.
+  - Cliente sem WhatsApp válido (55 + DDD + 8 ou 9 dígitos) não pode ser marcado. O "Não identificado" nunca entra.
+- **IA:** uma variação por cliente (`iniciar_reescrita_campanha`, prompt da `024`: pt-BR, sem nome, sem preço, *negrito* preservado). Se a IA não responder, fica o texto base. O operador lê cada mensagem e pode editar, pedir "outra versão" ou tirar o cliente.
+- **Aprovar:** o operador digita a quantidade de mensagens; `aprovar_campanha` confere a contagem. O número de cada mensagem vem do cadastro na hora da aprovação. Número inválido e WhatsApp repetido entre cadastros ficam de fora ("não vai").
+- **Enviar:** job `monjaro_campanhas` (pg_cron, a cada minuto) → `enviar_campanhas()`.
+  - Uma mensagem por vez, pela Evolution.
+  - Intervalo irregular de cerca de 1 a 3 min (sorteio pula minutos).
+  - Só das 9h às 20h (Brasília), até 80 por dia, uma campanha enviando por vez.
+  - Status: na fila → enviando → enviada / falhou.
+  - Mensagem sem resposta em 10 min vira "sem confirmação" e **não é reenviada**.
+- **Controle:** pausar, retomar e cancelar (`mudar_status_campanha`). Rascunho pode ser excluído; depois de aprovada, a campanha não muda mais (trigger `proteger_campanha`).
+- A campanha **não** grava em `followups` (não mistura com a mensagem agendada de cada cliente).

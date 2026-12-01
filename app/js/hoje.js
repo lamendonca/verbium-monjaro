@@ -17,6 +17,7 @@ import {
   abrirFolha, segmentado, fecharFolha,
 } from './ui.js';
 import { logout } from './auth.js';
+import { abrirCampanhas, abrirCampanha, listarCampanhas } from './campanhas.js';
 
 const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const ESTOQUE_BAIXO = 5;
@@ -43,6 +44,7 @@ function abrirAjustes() {
             desenhar();
           }, 'Tema')),
         el('div', { class: 'grupo' },
+          linha({ titulo: 'Mensagem em massa', sub: 'Campanha pelo WhatsApp para vários clientes', chevron: true, onclick: abrirCampanhas }),
           linha({ titulo: 'Importar contatos', sub: 'Da agenda do celular ou de um arquivo .vcf/.csv', chevron: true, onclick: () => { fecharFolha(); importarContatos(); } }),
           linha({ titulo: 'Contar estoque', sub: 'Conferir as ampolas que existem de fato', chevron: true, onclick: abrirInventario }),
           linha({ titulo: el('span', { style: 'color:var(--danger)' }, 'Sair'), onclick: () => { logout(); location.reload(); } })),
@@ -64,10 +66,12 @@ export function initHoje(container) {
   async function refresh() {
     if (!corpo.childElementCount) loadingState(corpo);
     try {
-      const [base, lotes, extrato, alertas, mensal, lancamentos, inventarios] = await Promise.all([
+      const [base, lotes, extrato, alertas, mensal, lancamentos, inventarios, campanhas] = await Promise.all([
         carregarBase(), carregarLotes(), carregarExtrato(), alertasConciliacao(), tendenciaMensal(),
         listarLancamentos(), list('inventarios', { order: 'data', ascending: false }),
+        listarCampanhas().catch(() => []), // sem a 028 aplicada, o Hoje segue sem o bloco
       ]);
+      const emAndamento = campanhas.filter((c) => ['rascunho', 'enviando', 'pausada'].includes(c.status));
       const chamar = listaParaChamar(base);
       atualizarContadorClientes(chamar.length);
       const agendadas = [...base.followups.values()]
@@ -119,6 +123,17 @@ export function initHoje(container) {
             acao: el('span', { class: 'wa roxo', 'aria-hidden': 'true' }, icone('cartao')),
             chevron: true,
             onclick: abrirConferencia,
+          }))) : null,
+        emAndamento.length ? secao('Mensagem em massa', {},
+          el('div', { class: 'grupo' }, emAndamento.map((c) => {
+            const ativas = c.mensagens.filter((m) => m.is_active);
+            const enviadas = ativas.filter((m) => m.status === 'enviada').length;
+            const sub = {
+              rascunho: st('muted', 'rascunho: revise e aprove'),
+              enviando: st('ok', `enviando · ${enviadas} de ${ativas.length}`),
+              pausada: st('warn', `pausada · ${enviadas} de ${ativas.length}`),
+            }[c.status];
+            return linha({ titulo: c.nome, sub, chevron: true, onclick: () => abrirCampanha(c.id) });
           }))) : null,
         alertas.length ? el('button', { class: 'aviso erro', type: 'button', style: 'text-align:left;width:100%', onclick: () => irPara('dinheiro') },
           icone('alerta'), el('div', { class: 'principal' },
