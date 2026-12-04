@@ -160,6 +160,12 @@ Sem coluna nova em `followups` — a reescrita por IA é **sob demanda** (botão
 
 > Histórico: a `018` criou um fluxo assíncrono em background (trigger + cron + colunas `ia_request_id`/`mensagem_ia`) removido pela `019` por não ser o requisito real (botão sob demanda). A primeira versão da `019` ainda tentava ser uma função síncrona única — esbarrou no `statement_timeout=3s` do role `anon` (guarda do Supabase; `SET LOCAL` dentro da função não adianta, o prazo já está fixado no início do statement). A `022` corrigiu pra duas chamadas RPC curtas com polling do lado do client.
 
+### WhatsApp na hora (migration `029`)
+`followups.avulso BOOLEAN DEFAULT false` — `true` = enviada na hora pelo botão do WhatsApp (já nasce com `enviado_em`, `data` = hoje e `request_id` do pg_net; o `enviar_followups()` das 9h ignora).
+- `monjaro.enviar_whatsapp_agora(cliente_id, mensagem) RETURNS UUID` — SECURITY DEFINER, executável pelo anon: número do cadastro (cliente ativo, não genérico, padrão BR), texto ≤ 1500, 1 por cliente por minuto, teto de 60 avulsos/dia.
+- `monjaro.status_whatsapp(id) RETURNS TEXT` — `aguardando` | `enviada` | `falhou_<código>`, lido de `net._http_response`.
+- Grants de `followups` passaram a ser **por coluna** (todas menos `avulso`); trigger `proteger_followup_avulso` torna a linha avulsa imutável para anon/authenticated (é a base do teto).
+
 ## Domínios de valores (enums por convenção, validados na aplicação)
 
 | Campo | Valores |
