@@ -135,7 +135,7 @@ Fonte da tendência mensal: view `monjaro.v_financeiro_mensal` (receita/custo po
 O botão de WhatsApp (Hoje, lista de Clientes e ficha) **envia pela Evolution, na hora** (migration `029`): abre uma folha com a mensagem padrão editável (e "✨ Reescrever com IA"); o operador confere e toca "Enviar pelo WhatsApp". O banco (`enviar_whatsapp_agora`) resolve o número pelo cadastro e manda via `pg_net`; o app consulta `status_whatsapp` por até ~8s e avisa "enviada", "a caminho" ou o código da falha. Nunca reenvia sozinho.
 - Limites: texto ≤ 1500, 1 envio por cliente por minuto, 60 avulsos por dia.
 - O envio fica em `followups` com `avulso = true` (histórico; não conta como agendada).
-- **Depois de enviada, o cliente sai do "Chamar" por 3 dias** ("mensagem enviada em dd/mm"); se não comprar, volta.
+- **Depois de enviada, o cliente sai do "Chamar" por 3 dias** ("mensagem enviada em dd/mm"); se não comprar, volta. Só conta envio confirmado pela Evolution ou ainda aguardando resposta; recusado (`falhou`) ou sem resposta em 10 min (`incerta`) mantém o cliente no "Chamar" (migration `030`, job `monjaro_whatsapp_status` a cada minuto).
 - A folha mantém "Abrir conversa" (link wa.me abaixo) para conversar ou quando a Evolution falhar.
 
 Os três envios são sempre feitos pelo banco, nunca pelo app: o botão (acima), o follow-up agendado (§6) e a campanha (§11).
