@@ -9,7 +9,7 @@ Aplicação pessoal de gestão de vendas de Mounjaro. Controla clientes, pedidos
 - **Quem usa**: o próprio operador, pelo **celular**, sempre. Mobile first não é preferência — é requisito.
 - **Domínio**: revende Mounjaro para amigos. Vende ~50 unidades por ciclo; precisa comprar ≥ 20 por lote para a compra ser viável.
 - **O que controla**: clientes (nome, contato, frequência de recompra em dias), pedidos, compras ao fornecedor (lotes), estoque por lote e financeiro (lucro por lote e por cliente).
-- **O que NÃO faz**: não é multi-usuário, não cadastra dose por apresentação (produto único — 1 unidade de 4ml). Mensagens automáticas existem **só** no Follow-up agendado e na campanha (mensagem em massa) aprovada na tela, ambos enviados pelo banco (Evolution API + pg_cron — `business-rules.md` §6 e §11); alertas de recompra continuam manuais (abrem o WhatsApp).
+- **O que NÃO faz**: não é multi-usuário, não cadastra dose por apresentação (produto único — 1 unidade de 4ml). Mensagens saem **só** pelo banco (Evolution API via pg_net), em três lugares: o botão do WhatsApp (texto conferido numa folha e enviado na hora — `business-rules.md` §5), o Follow-up agendado (pg_cron, §6) e a campanha aprovada na tela (§11). Nada sai sem o operador ter visto o texto.
 
 ## Stack
 
@@ -67,7 +67,7 @@ monjaro/
         ├── compras.js          # Estoque: lotes, inventário, fornecedor
         ├── financeiro.js       # Dinheiro: lucro do mês e detalhes
         ├── conciliacao.js      # conferência do Mercado Pago
-        ├── followups.js        # mensagem agendada + IA
+        ├── followups.js        # WhatsApp na hora, mensagem agendada + IA
         ├── campanhas.js        # mensagem em massa
         └── chart.js            # barras de lucro (SVG)
 ```
@@ -75,7 +75,7 @@ monjaro/
 ## Schema — `monjaro.*` (resumo; fonte da verdade: `data-model.md` + `sql/001_schema.sql`)
 
 - `clientes` — `nome`, `contato` (WhatsApp), `frequencia` (estimativa opcional; efetiva é calculada do histórico), `dose` (opcional), `perdido_em`/`negociacao_em` (funil), `origem` (maysa|lucas), `anotacao`, `indicado_por` (FK auto-referente — indicações, cadeia multinível).
-- `followups` — mensagens agendadas: FK `cliente_id`, `data`, `mensagem`, `enviado_em` (envio via Evolution/pg_cron). `config` — credenciais (RLS deny; anon não lê).
+- `followups` — mensagens agendadas e avulsas: FK `cliente_id`, `data`, `mensagem`, `enviado_em`, `avulso` (enviada na hora pelo botão; envio via Evolution/pg_net). `config` — credenciais (RLS deny; anon não lê).
 - `compras` — lotes do fornecedor: `qtd`, `qtd_disp` (decrementa a cada pedido), `custo_total`, `custo_unit`, `pagamento`, `chegada`, `referencia`.
 - `pedidos` — venda: FK `cliente_id`, FK `compra_id` (lote de baixa, nullable), `valor`, `pagamento`, `entrega`.
 
@@ -178,6 +178,8 @@ Perguntar **uma vez** com as opções mapeadas — não implementar suposição.
 
 - [x] Lote em botões na venda e favicon — spec em `docs/specs/lotes-favicon/`
 - [x] Mensagem em massa pela tela (Clientes → megafone): público por filtros/um a um, variação por IA, revisão, aprovação digitando a quantidade e envio em fila pelo banco (9h–20h, até 80/dia) — migration `028`, `app/js/campanhas.js`; spec em `docs/specs/campanhas-tela/`
+
+- [x] Botão do WhatsApp envia pela Evolution na hora (folha com texto editável + IA; cliente sai do "Chamar" por 3 dias) — migration `029`; spec em `docs/specs/whatsapp-evolution/`
 
 > Estrutura: além dos módulos spec'ados existem `app/js/main.js` (bootstrap e
 > abas), `app/js/ui.js` (folha, toast, linhas, ícones), `app/js/dados.js`

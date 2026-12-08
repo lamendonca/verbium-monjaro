@@ -51,6 +51,18 @@ export async function carregarFollowups() {
   return new Map(data.map((f) => [f.cliente_id, f]));
 }
 
+// Envios avulsos (botão do WhatsApp, sql/029) dos últimos 3 dias: o mais
+// recente por cliente.
+export async function carregarEnviadas() {
+  const desde = new Date(Date.now() - 3 * 86400000).toISOString();
+  const data = unwrap(await db.from('followups')
+    .select('cliente_id, data, enviado_em').eq('is_active', true).eq('avulso', true)
+    .gte('enviado_em', desde).order('enviado_em', { ascending: false }));
+  const porCliente = new Map();
+  for (const f of data) if (!porCliente.has(f.cliente_id)) porCliente.set(f.cliente_id, f);
+  return porCliente;
+}
+
 export async function carregarExtrato() {
   return unwrap(await db.from('v_mp_extrato')
     .select('*').eq('status', 'approved').order('data', { ascending: false }));
@@ -70,11 +82,12 @@ export const estoqueLivre = (lotes) => lotes.filter((l) => !l.a_caminho).reduce(
 export const estoqueACaminho = (lotes) => lotes.filter((l) => l.a_caminho).reduce((s, l) => s + l.qtd, 0);
 
 export async function carregarBase() {
-  const [clientes, recompra, pedidos, followups] = await Promise.all([
+  const [clientes, recompra, pedidos, followups, enviadas] = await Promise.all([
     carregarClientes(), carregarRecompra(), carregarPedidos(), carregarFollowups(),
+    carregarEnviadas().catch(() => new Map()), // sem a 029 aplicada, segue sem a pausa
   ]);
   // pedidos vem do mais recente — o 1º de cada cliente é o último.
   const ultimoPedido = new Map();
   for (const p of pedidos) if (!ultimoPedido.has(p.cliente_id)) ultimoPedido.set(p.cliente_id, p);
-  return { clientes, recompra, pedidos, followups, ultimoPedido };
+  return { clientes, recompra, pedidos, followups, enviadas, ultimoPedido };
 }

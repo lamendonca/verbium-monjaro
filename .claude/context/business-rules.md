@@ -132,9 +132,15 @@ Fonte da tendência mensal: view `monjaro.v_financeiro_mensal` (receita/custo po
 
 ## 5. WhatsApp (acionamento)
 
-O botão de WhatsApp só abre o WhatsApp com a mensagem pronta. Envio automático existe em dois lugares, sempre feito pelo banco e nunca pelo app: o follow-up agendado (§6) e a campanha (§11).
+O botão de WhatsApp (Hoje, lista de Clientes e ficha) **envia pela Evolution, na hora** (migration `029`): abre uma folha com a mensagem padrão editável (e "✨ Reescrever com IA"); o operador confere e toca "Enviar pelo WhatsApp". O banco (`enviar_whatsapp_agora`) resolve o número pelo cadastro e manda via `pg_net`; o app consulta `status_whatsapp` por até ~8s e avisa "enviada", "a caminho" ou o código da falha. Nunca reenvia sozinho.
+- Limites: texto ≤ 1500, 1 envio por cliente por minuto, 60 avulsos por dia.
+- O envio fica em `followups` com `avulso = true` (histórico; não conta como agendada).
+- **Depois de enviada, o cliente sai do "Chamar" por 3 dias** ("mensagem enviada em dd/mm"); se não comprar, volta.
+- A folha mantém "Abrir conversa" (link wa.me abaixo) para conversar ou quando a Evolution falhar.
 
-**Montagem do link:**
+Os três envios são sempre feitos pelo banco, nunca pelo app: o botão (acima), o follow-up agendado (§6) e a campanha (§11).
+
+**Montagem do link "Abrir conversa":**
 ```
 numero = só dígitos de cliente.contato; se não tiver DDI, prefixar 55 (Brasil)
 texto  = mensagem de recompra (abaixo), URL-encoded
@@ -158,6 +164,7 @@ O antigo funil arrastável (kanban) saiu na reorganização por tarefa (`docs/sp
 | `perdido_em` setado, sem pedido posterior | **perdido** ("não quis em dd/mm") | filtro Perdidos |
 | Follow-up pendente (`followups.enviado_em IS NULL`) | em dia ("mensagem em dd/mm") | Hoje → Mensagens agendadas |
 | Último pedido não quitado ou não entregue | em dia ("venda em andamento") | Hoje → Entregar/Receber |
+| Mensagem avulsa (botão do WhatsApp) há menos de 3 dias | em dia ("mensagem enviada em dd/mm") | filtro Em dia |
 | `negociacao_em` ≥ data do último pedido (ou sem pedido) | **chamar** ("negociando R$ X") | Hoje → Chamar |
 | Recompra `atrasado` | **chamar** ("atrasado N d") | Hoje → Chamar |
 | Recompra `alerta` (≤ 10 dias) | **chamar** ("recompra em N d") | Hoje → Chamar |

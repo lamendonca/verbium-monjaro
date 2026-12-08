@@ -134,7 +134,7 @@ Organização **por tarefa** (`docs/specs/redesign-tarefas/`, protótipo aprovad
 | Estoque, lote, inventário, fornecedor | `compras.js` |
 | Dinheiro | `financeiro.js` (+ `chart.js`) |
 | Conferir Mercado Pago, baixas | `conciliacao.js` |
-| Mensagem agendada, IA | `followups.js` |
+| WhatsApp na hora (folha de envio), mensagem agendada, IA | `followups.js` |
 | Mensagem em massa | `campanhas.js` |
 
 Todos os módulos acessam o banco **só** via `app/js/db.js`.

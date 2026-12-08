@@ -5,7 +5,7 @@
 
 import { insert, update, softDelete } from './db.js';
 import { carregarBase, carregarClientes } from './dados.js';
-import { abrirModalFollowup, cancelarFollowupsPendentes } from './followups.js';
+import { abrirModalFollowup, cancelarFollowupsPendentes, abrirEnvioWhatsApp, mensagemPadrao } from './followups.js';
 import {
   el, renderInto, loadingState, errorState, fmtCurto, fmtData, hojeISO, parseDateLocal,
   hojeLocal, diffDias, openModal, closeModal, toast, submitOnce, onClickOnce, confirmar,
@@ -74,18 +74,22 @@ export function whatsappLink(nome, contato) {
   let numero = (contato || '').replace(/\D/g, '');
   if (numero.length < 10) return null; // contato inválido — desabilitar botão
   if (numero.length <= 11) numero = `55${numero}`;
-  const texto = encodeURIComponent(`Oi ${nome}! Passando pra ver se você já vai querer repor o Mounjaro. 😊`);
-  return `https://wa.me/${numero}?text=${texto}`;
+  return `https://wa.me/${numero}?text=${encodeURIComponent(mensagemPadrao(nome))}`;
 }
 
-export function botaoWhatsApp(cliente, classe = 'wa') {
+// Envia pela Evolution (folha com o texto para conferir); o wa.me fica como
+// "Abrir conversa" dentro da folha. `voltar` reabre quem chamou (ficha).
+export function botaoWhatsApp(cliente, classe = 'wa', { voltar } = {}) {
   const link = whatsappLink(cliente.nome, cliente.contato);
   return el('button', {
     class: classe, type: 'button', disabled: !link,
     'aria-label': link ? `WhatsApp de ${cliente.nome}` : 'Contato inválido',
-    onclick: parar(() => link && window.open(link, '_blank')),
+    onclick: parar(() => link && abrirEnvioWhatsApp(cliente, { link, voltar })),
   }, icone('wa', 22), classe === 'wa' ? null : 'WhatsApp');
 }
+
+// Mensagem avulsa enviada há menos disso tira o cliente do "Chamar".
+const PAUSA_APOS_ENVIO_MS = 3 * 86400000;
 
 // ---- Situação do cliente (o que fazer com ele agora) ----
 // Ordem: perdido > mensagem agendada > venda em andamento > negociação >
@@ -96,9 +100,13 @@ export function situacaoCliente(c, base) {
   const p = base.ultimoPedido.get(c.id);
   const r = base.recompra.get(c.id);
   const f = base.followups.get(c.id);
+  const enviada = base.enviadas?.get(c.id);
   if (estaPerdido(c, p?.data)) return { k: 'perdido', texto: `não quis em ${fmtData(c.perdido_em)}`, cls: 'muted', ponto: 'off', ordem: 9 };
   if (f) return { k: 'ok', texto: `mensagem em ${fmtData(f.data)}`, cls: 'muted', ponto: 'ok', ordem: 5, followup: f };
   if (p && (!quitado(p) || p.entrega !== 'entregue')) return { k: 'ok', texto: 'venda em andamento', cls: 'muted', ponto: 'ok', ordem: 5 };
+  if (enviada && Date.now() - new Date(enviada.enviado_em) < PAUSA_APOS_ENVIO_MS) {
+    return { k: 'ok', texto: `mensagem enviada em ${fmtData(enviada.data)}`, cls: 'muted', ponto: 'ok', ordem: 4 };
+  }
   if (c.negociacao_em && (!p || c.negociacao_em >= p.data)) {
     return { k: 'chamar', texto: c.valor_negociacao != null ? `negociando ${fmtCurto(c.valor_negociacao)}` : 'em negociação', cls: 'warn', ponto: 'warn', ordem: 1 };
   }
@@ -162,7 +170,7 @@ export async function abrirCliente(id) {
   const { abrirVenda, abrirPedido, linhaPedido } = await import('./pedidos.js');
 
   const acoes = el('div', { class: 'acoes3' },
-    botaoWhatsApp(c, 'acao verde'),
+    botaoWhatsApp(c, 'acao verde', { voltar: () => abrirCliente(id) }),
     el('button', { class: 'acao pri', type: 'button', onclick: () => abrirVenda({ clienteId: id }) }, icone('mais'), 'Venda'),
     el('button', { class: 'acao', type: 'button', disabled: c.generico, onclick: () => abrirModalFollowup(c, reabrir) }, icone('calendario'), 'Agendar'));
 
