@@ -52,11 +52,13 @@ export async function carregarFollowups() {
 }
 
 // Envios avulsos (botão do WhatsApp, sql/029) dos últimos 3 dias: o mais
-// recente por cliente.
+// recente por cliente. Recusado pela Evolution (falhou/incerta, sql/030)
+// não conta — o cliente não recebeu e continua no "Chamar".
 export async function carregarEnviadas() {
   const desde = new Date(Date.now() - 3 * 86400000).toISOString();
   const data = unwrap(await db.from('followups')
     .select('cliente_id, data, enviado_em').eq('is_active', true).eq('avulso', true)
+    .or('status_envio.is.null,status_envio.eq.enviada')
     .gte('enviado_em', desde).order('enviado_em', { ascending: false }));
   const porCliente = new Map();
   for (const f of data) if (!porCliente.has(f.cliente_id)) porCliente.set(f.cliente_id, f);

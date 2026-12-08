@@ -114,8 +114,13 @@ docker compose start
 
 ## Atualização (upgrade do app)
 
+Produção (VPS, `/docker/verbium-monjaro`, container `verbium-monjaro-mounjaro-1` atrás do Traefik) usa o **`docker-compose.prod.yml`**, que copia `app/` para a imagem — `git pull` sozinho não muda nada, precisa do rebuild:
+
 ```bash
 git pull
-docker compose up -d --build
+docker compose -f docker-compose.prod.yml up -d --build
 ```
+
+Nunca rodar `docker compose up`/`down` sem `-f` na VPS: o `docker-compose.yml` é o de dev (serviço `web`, porta 8080 publicada no host, fora do Traefik) e divide o nome de projeto com o de produção (`--remove-orphans` derrubaria o `mounjaro`).
+
 Schema só muda via migrations: aplicar `sql/00N_*.sql` novas no SQL Editor (ou MCP) na ordem.

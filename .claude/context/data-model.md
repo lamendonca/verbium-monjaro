@@ -164,7 +164,8 @@ Sem coluna nova em `followups` — a reescrita por IA é **sob demanda** (botão
 `followups.avulso BOOLEAN DEFAULT false` — `true` = enviada na hora pelo botão do WhatsApp (já nasce com `enviado_em`, `data` = hoje e `request_id` do pg_net; o `enviar_followups()` das 9h ignora).
 - `monjaro.enviar_whatsapp_agora(cliente_id, mensagem) RETURNS UUID` — SECURITY DEFINER, executável pelo anon: número do cadastro (cliente ativo, não genérico, padrão BR), texto ≤ 1500, 1 por cliente por minuto, teto de 60 avulsos/dia.
 - `monjaro.status_whatsapp(id) RETURNS TEXT` — `aguardando` | `enviada` | `falhou_<código>`, lido de `net._http_response`.
-- Grants de `followups` passaram a ser **por coluna** (todas menos `avulso`); trigger `proteger_followup_avulso` torna a linha avulsa imutável para anon/authenticated (é a base do teto).
+- Grants de `followups` passaram a ser **por coluna** (todas menos `avulso`); trigger `proteger_followup_avulso` torna a linha avulsa imutável para anon/authenticated (é a base do teto). DELETE/TRUNCATE revogados.
+- Migration `030`: `followups.status_envio` (`NULL` aguardando · `enviada` · `falhou` · `incerta`) e `erro_envio` (ex.: `500: Connection Closed`), gravados por `resolver_envio_avulso()` — chamada por `status_whatsapp()` e pelo job `monjaro_whatsapp_status` (a cada minuto). O anon só lê.
 
 ## Domínios de valores (enums por convenção, validados na aplicação)
 
